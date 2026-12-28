@@ -1,1 +1,2 @@
-export default {poweredByHeader:false,experimental:{cpus:2}};
+const config = {poweredByHeader:false,experimental:{cpus:2}};
+export default config;
