@@ -1,0 +1,1 @@
+{"required_gates":["scope","secrets","lint","typecheck","semgrep","build","unit_tests","ui_e2e"],"optional_gates":[],"timeout_s":420,"semgrep_config":"rules.yml","fail_on_test_deletion":true,"services":{"postgres":55439},"ui_e2e":{"playwright_command":"npm run test:e2e"}}

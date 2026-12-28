@@ -1,0 +1,20 @@
+rules:
+ - id: dynamic-execution
+   languages: [typescript,javascript]
+   severity: ERROR
+   message: Avoid dynamic execution
+   pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+ - id: unsafe-database-calls
+   languages: [typescript,javascript]
+   severity: ERROR
+   message: Use parameterized queries
+   pattern-either:
+    - pattern: $X.$queryRawUnsafe(...)
+    - pattern: $X.$executeRawUnsafe(...)
+ - id: html-injection
+   languages: [typescript,javascript]
+   severity: ERROR
+   message: Use React text rendering
+   pattern: $NODE.innerHTML = $VALUE
