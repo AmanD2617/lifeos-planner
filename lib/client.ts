@@ -38,9 +38,34 @@ export function downloadBackup(plan: Plan) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function parseRetryAfter(
+  headerValue: string | null | undefined,
+  nowMs = Date.now(),
+): number | undefined {
+  if (headerValue == null) return undefined;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10);
+    return Math.min(300, Math.max(1, seconds));
+  }
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
+  const targetMs = Date.parse(trimmed);
+  if (!Number.isFinite(targetMs)) return undefined;
+  const deltaSec = Math.ceil((targetMs - nowMs) / 1000);
+  return Math.min(300, Math.max(1, deltaSec));
+}
+
+export type ApiErrorOptions = { code?: string; retryAfterSec?: number };
+
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  readonly code?: string;
+  readonly retryAfterSec?: number;
+
+  constructor(readonly status: number, options?: ApiErrorOptions) {
     super("Plan request failed");
+    this.code = options?.code;
+    this.retryAfterSec = options?.retryAfterSec;
   }
 }
 
@@ -64,7 +89,19 @@ export function planRequest(
       },
       body,
     });
-    if (!response.ok) throw new ApiError(response.status);
+    if (!response.ok) {
+      const retryAfterSec = parseRetryAfter(response.headers?.get?.("Retry-After"));
+      let code: string | undefined;
+      try {
+        const payload = await response.json();
+        if (payload && typeof payload === "object" && typeof payload.code === "string" && /^[a-z0-9_]{1,64}$/.test(payload.code)) {
+          code = payload.code;
+        }
+      } catch {
+        // Non-JSON error bodies still map cleanly to status and Retry-After.
+      }
+      throw new ApiError(response.status, { code, retryAfterSec });
+    }
     const result = await response.json();
     const revision = z.number().int().nonnegative().parse(result.revision);
     if (write) return { revision, data: write.data };
@@ -99,7 +136,8 @@ export class PlanSync {
   constructor(
     private request: RequestPlan,
     private publish: (view: View) => void,
-    private denied: (status: number) => void,
+    private denied: (status: number, code?: string) => void,
+    private isHidden: () => boolean = () => typeof document !== "undefined" && document.hidden,
   ) {}
 
   get unsaved() {
@@ -123,9 +161,9 @@ export class PlanSync {
 
   private schedule(ms: number) {
     clearTimeout(this.timer);
-    if (!this.stopped && !this.conflict) {
-      this.timer = setTimeout(() => void this.sync(), ms);
-    }
+    if (this.stopped || this.conflict) return;
+    if (!this.unsaved && this.base && ms >= 10000 && this.isHidden()) return;
+    this.timer = setTimeout(() => void this.sync(), ms);
   }
 
   change = (data: Plan) => {
@@ -139,12 +177,22 @@ export class PlanSync {
     const status = error instanceof ApiError ? error.status : 0;
     if (status === 401 || status === 403) {
       this.stop();
-      this.denied(status);
+      this.denied(status, error instanceof ApiError ? error.code : undefined);
     } else if (status === 409) {
       this.conflict = true;
       this.show("Cloud plan changed");
     } else if (this.conflict) {
       this.show("Reload failed. Check your connection and reload again.");
+    } else if (status === 429) {
+      const retryAfterSec = error instanceof ApiError ? error.retryAfterSec : undefined;
+      const delayMs = retryAfterSec ? retryAfterSec * 1000 : 5000;
+      const waitText = retryAfterSec ? `in ${retryAfterSec}s` : "shortly";
+      this.show(
+        this.unsaved
+          ? `Rate limited. Retrying ${waitText}…`
+          : `Too many requests. Retrying ${waitText}…`,
+      );
+      this.schedule(delayMs);
     } else if (status === 400 || status === 413) {
       this.show(importing ? "Backup rejected" : "Not saved. Check entry sizes.");
       if (importing) this.schedule(10000);
@@ -157,6 +205,7 @@ export class PlanSync {
 
   sync = async () => {
     if (this.stopped || this.busy || this.conflict) return;
+    if (!this.unsaved && this.base && this.isHidden()) return;
     clearTimeout(this.timer);
     this.busy = true;
     try {

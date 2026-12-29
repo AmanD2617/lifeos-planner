@@ -285,11 +285,70 @@ function Entry({ message, action, label, recover, children }: {
   );
 }
 
+type AuthConfig = { emailAuth: boolean; multiUser: boolean };
+type DeniedState = { status: number; code?: string };
+
+const DEFAULT_AUTH_CONFIG: AuthConfig = { emailAuth: false, multiUser: false };
+const OAUTH_ERROR_KEYS = ["error", "error_code", "error_description"] as const;
+
+function readAndClearOAuthError(): string {
+  if (typeof window === "undefined") return "";
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawHash = window.location.hash.startsWith("#")
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  const hashParams = new URLSearchParams(rawHash);
+
+  const hasSearchError = OAUTH_ERROR_KEYS.some(k => searchParams.has(k));
+  const hasHashError = OAUTH_ERROR_KEYS.some(k => hashParams.has(k));
+  if (!hasSearchError && !hasHashError) return "";
+
+  const errorCode = (
+    searchParams.get("error") ??
+    hashParams.get("error") ??
+    searchParams.get("error_code") ??
+    hashParams.get("error_code") ??
+    ""
+  ).toLowerCase();
+
+  if (hasSearchError) {
+    for (const k of OAUTH_ERROR_KEYS) searchParams.delete(k);
+  }
+  if (hasHashError) {
+    for (const k of OAUTH_ERROR_KEYS) hashParams.delete(k);
+  }
+  const nextSearch = searchParams.toString();
+  const nextHash = hashParams.toString();
+  const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${nextHash ? `#${nextHash}` : ""}`;
+  window.history.replaceState(null, "", cleanUrl);
+
+  if (errorCode === "access_denied" || errorCode === "user_cancelled") {
+    return "Sign-in was cancelled. Try again when you are ready.";
+  }
+  return "Sign-in failed. Please try again.";
+}
+
+function deniedMessage(denied: DeniedState): string {
+  if (denied.status === 403) {
+    switch (denied.code) {
+      case "single_user_only":
+        return "This planner is currently restricted to its owner account. Ask the administrator to enable multi-user access.";
+      case "provider_disabled":
+        return "Email and password sign-in is disabled on this deployment. Sign in with Google instead.";
+      case "origin_denied":
+        return "Requests from this address are not permitted. Open LifeOS from its configured canonical URL.";
+      default:
+        return "This account cannot open the planner. Sign in again with a verified Google or enabled email account.";
+    }
+  }
+  return "Your session expired. Sign out and reconnect.";
+}
+
 function Workspace({ session }: { session: Session }) {
   const id = session.user.id;
   const [state, setState] = useState<{ view: View; sync: PlanSync }>();
   const [legacy, setLegacy] = useState(false);
-  const [denied, setDenied] = useState<number>();
+  const [denied, setDenied] = useState<DeniedState>();
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -300,7 +359,11 @@ function Workspace({ session }: { session: Session }) {
       if (data.session.user.id !== id) throw new ApiError(403);
       return data.session.access_token;
     }, controller.signal, setLegacy);
-    const sync: PlanSync = new PlanSync(request, view => setState({ view, sync }), setDenied);
+    const sync: PlanSync = new PlanSync(
+      request,
+      view => setState({ view, sync }),
+      (status, code) => setDenied({ status, code }),
+    );
     const protect = (event: BeforeUnloadEvent) => {
       if (sync.unsaved) {
         event.preventDefault();
@@ -308,14 +371,19 @@ function Workspace({ session }: { session: Session }) {
       }
     };
     const refresh = () => { void sync.sync(); };
+    const onVisibility = () => {
+      if (!document.hidden) void sync.sync();
+    };
     window.addEventListener("beforeunload", protect);
     window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
     void sync.sync();
     return () => {
       controller.abort();
       sync.stop();
       window.removeEventListener("beforeunload", protect);
       window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [id]);
 
@@ -330,7 +398,7 @@ function Workspace({ session }: { session: Session }) {
   }
 
   if (denied) {
-    const draft = denied === 401 && state?.sync.unsaved ? state.view.data : undefined;
+    const draft = denied.status === 401 && state?.sync.unsaved ? state.view.data : undefined;
     if (draft) {
       return (
         <Entry
@@ -345,9 +413,7 @@ function Workspace({ session }: { session: Session }) {
       <Entry
         action={signOut}
         label="Sign out"
-        message={error || (denied === 403
-          ? "This account cannot open the planner. Sign in again with a verified Google or enabled email account."
-          : "Your session expired. Sign out and reconnect.")}
+        message={error || deniedMessage(denied)}
       />
     );
   }
@@ -531,8 +597,29 @@ export default function Page() {
   const [message, setMessage] = useState("");
   const [redirecting, setRedirecting] = useState(false);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const [authConfig, setAuthConfig] = useState<AuthConfig>(DEFAULT_AUTH_CONFIG);
 
   useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/auth/config", { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (controller.signal.aborted || !payload || typeof payload !== "object") return;
+        setAuthConfig({
+          emailAuth: payload.emailAuth === true,
+          multiUser: payload.multiUser === true,
+        });
+      })
+      .catch(() => {
+        // Safely default to Google-only single-user UI if config cannot be loaded.
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const initialError = readAndClearOAuthError();
+    if (initialError) queueMicrotask(() => setMessage(initialError));
     if (!url || !key) return;
     try {
       const { data } = supabase().auth.onAuthStateChange((event, current) => {
@@ -544,8 +631,9 @@ export default function Page() {
           setPasswordRecovery(false);
         }
         if (current) setMessage("");
-        else if (new URLSearchParams(location.search).has("error")) {
-          setMessage("Sign-in was cancelled or failed. Try again.");
+        else {
+          const oauthError = readAndClearOAuthError();
+          if (oauthError) setMessage(oauthError);
         }
       });
       return () => data.subscription.unsubscribe();
@@ -577,9 +665,13 @@ export default function Page() {
       <Entry
         action={redirecting ? undefined : signIn}
         label="Continue with Google"
-        message={redirecting ? "Opening Google…" : message || "Sign in with Google or email to open your private planner."}
+        message={redirecting
+          ? "Opening Google…"
+          : message || (authConfig.emailAuth
+            ? "Sign in with Google or email to open your private planner."
+            : "Sign in with Google to open your private planner.")}
       >
-        <EmailAuthSection disabled={redirecting} onMessage={setMessage} />
+        {authConfig.emailAuth && <EmailAuthSection disabled={redirecting} onMessage={setMessage} />}
       </Entry>
     );
   }
