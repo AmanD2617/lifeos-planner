@@ -61,4 +61,16 @@ test('multiple duplicate matches are returned and mergeJob preserves each match 
   assert.equal(mergeJob(first,blankDateDraft).note,'referral note');
 });
 
+test('extractJob handles Assessment stage, Follow-up header and rejects pre-cutoff dates',()=>{
+  const parsed=extractJob('Company: Northwind\nRole: Backend Engineer\nWe invite you to the technical assessment.\nApplied: 2026-11-20\nFollow-up: 2027-01-15');
+  assert.equal(parsed.company,'Northwind');
+  assert.equal(parsed.role,'Backend Engineer');
+  assert.equal(parsed.stage,'Assessment');
+  assert.equal(parsed.applied,'');
+  assert.equal(parsed.next,'2027-01-15');
+  assert.throws(()=>makeEvent('Focus\x07Block','2027-01-01T10:00',30));
+  assert.throws(()=>makeEvent('Focus','2027-01-01T10:00',1441));
+});
+
+
 

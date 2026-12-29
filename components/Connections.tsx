@@ -31,10 +31,17 @@ function localTimeZone() {
   }
 }
 
-export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan) => void; date: string}) {
-  const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<Section>('gmail');
+type ConnectionsControllerProps = {
+  plan: Plan;
+  change: (p: Plan) => void;
+  date: string;
+  open: boolean;
+  setOpen: (next: boolean) => void;
+  section: Section;
+  setSection: (next: Section) => void;
+};
 
+function useConnectionsController({plan, change, date, open, setOpen}: Omit<ConnectionsControllerProps, 'section' | 'setSection'>) {
   // Gmail capture state
   const [raw, setRaw] = useState('');
   const [draft, setDraft] = useState<Job | null>(null);
@@ -58,11 +65,10 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
     controllerRef.current?.abort();
   }, []);
 
-  const openModal = () => {
+  const prepareOpen = () => {
     setStart(`${date}T09:00`);
     setCaptureError('');
     setCalendarError('');
-    setOpen(true);
   };
 
   const close = () => {
@@ -165,21 +171,23 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
     setCalendarError('');
     const event = buildEvent();
     if (!event) return;
+    let url = '';
     try {
       const content = await calendarFile(event);
-      const url = URL.createObjectURL(new Blob([content], {type: 'text/calendar;charset=utf-8'}));
+      url = URL.createObjectURL(new Blob([content], {type: 'text/calendar;charset=utf-8'}));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'lifeos-event.ics';
+      document.body.append(anchor);
       try {
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = 'lifeos-event.ics';
-        document.body.append(anchor);
         anchor.click();
-        anchor.remove();
       } finally {
-        URL.revokeObjectURL(url);
+        anchor.remove();
       }
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setCalendarStatus('Downloaded lifeos-event.ics for offline calendar import.');
     } catch {
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
       setCalendarError('Could not generate the .ics file. Check the event details and try again.');
     }
   };
@@ -193,7 +201,7 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
       await loadCalendar();
       const accessToken = await consent(clientId);
       setToken(accessToken);
-      setCalendarStatus('Connected to your dedicated LifeOS calendar scope.');
+      setCalendarStatus('Connected to your dedicated LifeOS calendar.');
     } catch {
       setCalendarError('Google Calendar access was unavailable. You can still download an .ics file offline.');
     } finally {
@@ -243,20 +251,72 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
     }
   };
 
-  return <>
-    <Button variant="outline" onClick={openModal}>
-      <Link2 size={16}/>Connections
-    </Button>
-    {open && <Modal title="Connections" close={close}>
-      <div className="space-y-4">
-        <div role="tablist" aria-label="Connection tools" className="grid grid-cols-2 gap-1 rounded-xl bg-[#f0f4f1] p-1">
+  return {
+    raw,
+    setRaw,
+    draft,
+    isStale,
+    duplicateList,
+    activeMatch,
+    setSelectedMatch,
+    captureStatus,
+    captureError,
+    eventTitle,
+    setEventTitle,
+    start,
+    setStart,
+    duration,
+    setDuration,
+    token,
+    calendarId,
+    busy,
+    calendarStatus,
+    calendarError,
+    setCalendarError,
+    pendingTasks,
+    timeZone,
+    prepareOpen,
+    close,
+    extractDraft,
+    refreshComparison,
+    discardDraft,
+    saveDraft,
+    updateDraft,
+    downloadIcs,
+    connectGoogle,
+    disconnectGoogle,
+    addToGoogleCalendar,
+  };
+}
+
+function ConnectionsModal({
+  date,
+  section,
+  setSection,
+  ctrl,
+}: {
+  date: string;
+  section: Section;
+  setSection: (next: Section) => void;
+  ctrl: ReturnType<typeof useConnectionsController>;
+}) {
+  return (
+    <Modal title="Connections" close={ctrl.close}>
+      <div className="space-y-4 text-[var(--text-primary)]">
+        <div
+          role="tablist"
+          aria-label="Connection tools"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={section === 'gmail'}
             onClick={() => setSection('gmail')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
-              section === 'gmail' ? 'bg-white text-[#143b36] shadow-sm' : 'text-[#526d66] hover:text-[#143b36]'
+              section === 'gmail'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Mail size={14}/>Gmail capture
@@ -267,7 +327,9 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
             aria-selected={section === 'calendar'}
             onClick={() => setSection('calendar')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
-              section === 'calendar' ? 'bg-white text-[#143b36] shadow-sm' : 'text-[#526d66] hover:text-[#143b36]'
+              section === 'calendar'
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <CalendarPlus size={14}/>Calendar
@@ -275,220 +337,233 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
         </div>
 
         {section === 'gmail' && <div role="tabpanel" className="space-y-4">
-          <p className="rounded-xl bg-[#f5f7f4] p-3 text-xs leading-relaxed text-[#47605a]">
-            Selected message only: paste a confirmation email or output from the LifeOS Gmail add-on (
-            <code className="font-mono text-[11px]">integrations/gmail</code>). Only Company, Role, Stage and valid ISO
-            dates are extracted. Raw email text is discarded immediately and never treated as commands.
-          </p>
+          <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+            <p>
+              Paste a single confirmation email or copy from the Gmail add-on to extract Company, Role, Stage, and
+              dates. Raw email text is discarded immediately — no inbox-wide access.
+            </p>
+            <details className="pt-1">
+              <summary className="cursor-pointer font-semibold text-[var(--accent)] select-none">
+                Self-hosting / admin setup
+              </summary>
+              <p className="mt-1.5 text-[var(--text-secondary)]">
+                To deploy the optional Gmail add-on, use the Apps Script bundle in{' '}
+                <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  integrations/gmail
+                </code>
+                . It only reads the single message you open and never requests broad inbox scopes.
+              </p>
+            </details>
+          </div>
 
-          {!draft && <div className="space-y-3">
-            <label className="block">
+          {!ctrl.draft && <div className="space-y-3">
+            <label className="block text-[var(--text-primary)]">
               Selected email text
               <textarea
                 rows={4}
                 className="field"
                 placeholder={'Company: Example Labs\nRole: Software Engineer\nStage: Applied\nApplied: 2026-12-21'}
-                value={raw}
-                onChange={e => setRaw(e.target.value)}
+                value={ctrl.raw}
+                onChange={e => ctrl.setRaw(e.target.value)}
               />
             </label>
             <div className="flex justify-end">
-              <Button type="button" disabled={!raw.trim()} onClick={extractDraft}>
+              <Button type="button" disabled={!ctrl.raw.trim()} onClick={ctrl.extractDraft}>
                 Extract details
               </Button>
             </div>
           </div>}
 
-          {draft && <form className="space-y-4" onSubmit={e => {
+          {ctrl.draft && <form className="space-y-4" onSubmit={e => {
             e.preventDefault();
-            saveDraft();
+            ctrl.saveDraft();
           }}>
-            <p className="text-xs font-medium text-[#3c6158]">
+            <p className="text-xs font-medium text-[var(--success-text)]">
               Raw email body was discarded. Review and edit extracted fields before saving.
             </p>
 
-            {isStale && <div role="alert" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+            {ctrl.isStale && <div role="alert" className="space-y-2 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--warning-text)]">
               <p>Applications changed on another device while reviewing this draft. Refresh comparison before saving.</p>
-              <Button type="button" size="small" variant="outline" onClick={refreshComparison}>
+              <Button type="button" size="small" variant="outline" onClick={ctrl.refreshComparison}>
                 <RefreshCw size={14}/>Refresh comparison
               </Button>
             </div>}
 
             <div className="grid gap-3">
-              <label>
+              <label className="text-[var(--text-primary)]">
                 Company
                 <input
                   className="field"
                   required
                   maxLength={256}
-                  value={draft.company}
-                  onChange={e => updateDraft('company', e.target.value)}
+                  value={ctrl.draft.company}
+                  onChange={e => ctrl.updateDraft('company', e.target.value)}
                 />
               </label>
-              <label>
+              <label className="text-[var(--text-primary)]">
                 Role
                 <input
                   className="field"
                   required
                   maxLength={256}
-                  value={draft.role}
-                  onChange={e => updateDraft('role', e.target.value)}
+                  value={ctrl.draft.role}
+                  onChange={e => ctrl.updateDraft('role', e.target.value)}
                 />
               </label>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label>
+                <label className="text-[var(--text-primary)]">
                   Stage
-                  <select className="field" value={draft.stage} onChange={e => updateDraft('stage', e.target.value)}>
+                  <select className="field" value={ctrl.draft.stage} onChange={e => ctrl.updateDraft('stage', e.target.value)}>
                     {stages.map(stage => <option key={stage}>{stage}</option>)}
                   </select>
                 </label>
-                <label>
+                <label className="text-[var(--text-primary)]">
                   Channel
                   <select
                     className="field"
-                    disabled={Boolean(activeMatch)}
-                    value={activeMatch ? activeMatch.channel : draft.channel}
-                    onChange={e => updateDraft('channel', e.target.value)}
+                    disabled={Boolean(ctrl.activeMatch)}
+                    value={ctrl.activeMatch ? ctrl.activeMatch.channel : ctrl.draft.channel}
+                    onChange={e => ctrl.updateDraft('channel', e.target.value)}
                   >
                     {channels.map(channel => <option key={channel}>{channel}</option>)}
                   </select>
                 </label>
-                <label>
+                <label className="text-[var(--text-primary)]">
                   Applied
                   <input
                     type="date"
                     min={cutoff}
                     max="9999-12-31"
-                    className="field"
-                    value={draft.applied}
-                    onChange={e => updateDraft('applied', e.target.value)}
+                    className="field tabular-nums"
+                    value={ctrl.draft.applied}
+                    onChange={e => ctrl.updateDraft('applied', e.target.value)}
                   />
                 </label>
-                <label>
+                <label className="text-[var(--text-primary)]">
                   Follow-up
                   <input
                     type="date"
                     min="1000-01-01"
                     max="9999-12-31"
-                    className="field"
-                    value={draft.next}
-                    onChange={e => updateDraft('next', e.target.value)}
+                    className="field tabular-nums"
+                    value={ctrl.draft.next}
+                    onChange={e => ctrl.updateDraft('next', e.target.value)}
                   />
                 </label>
               </div>
             </div>
 
-            {duplicateList.length > 0 && <fieldset className="space-y-2 rounded-xl border border-[#d6e4dc] bg-[#f7faf8] p-3">
-              <legend className="px-1 text-xs font-semibold text-[#184840]">
-                Matching application{duplicateList.length === 1 ? '' : 's'} found ({duplicateList.length})
+            {ctrl.duplicateList.length > 0 && <fieldset className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
+              <legend className="px-1 text-xs font-semibold text-[var(--text-primary)]">
+                Matching application{ctrl.duplicateList.length === 1 ? '' : 's'} found ({ctrl.duplicateList.length})
               </legend>
-              {duplicateList.map((match, idx) => <label key={idx} className="flex items-start gap-2 text-xs font-normal text-[#21453e]">
+              {ctrl.duplicateList.map((match, idx) => <label key={idx} className="flex items-start gap-2 text-xs font-normal text-[var(--text-secondary)]">
                 <input
                   type="radio"
                   name="lifeos-match-choice"
-                  className="mt-0.5 accent-[#116156]"
-                  checked={activeMatch === match}
-                  onChange={() => setSelectedMatch(match)}
+                  className="mt-0.5 accent-[var(--accent)]"
+                  checked={ctrl.activeMatch === match}
+                  onChange={() => ctrl.setSelectedMatch(match)}
                 />
                 <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <strong className="font-semibold">Update existing:</strong> {match.company} · {match.role} ({match.stage}
+                  <strong className="font-semibold text-[var(--text-primary)]">Update existing:</strong> {match.company} · {match.role} ({match.stage}
                   {match.channel ? `, ${match.channel}` : ''}). Existing notes and channel are preserved.
                 </span>
               </label>)}
-              <label className="flex items-start gap-2 text-xs font-normal text-[#21453e]">
+              <label className="flex items-start gap-2 text-xs font-normal text-[var(--text-secondary)]">
                 <input
                   type="radio"
                   name="lifeos-match-choice"
-                  className="mt-0.5 accent-[#116156]"
-                  checked={activeMatch === null}
-                  onChange={() => setSelectedMatch(null)}
+                  className="mt-0.5 accent-[var(--accent)]"
+                  checked={ctrl.activeMatch === null}
+                  onChange={() => ctrl.setSelectedMatch(null)}
                 />
                 <span>
-                  <strong className="font-semibold">Add as new</strong> separate application
+                  <strong className="font-semibold text-[var(--text-primary)]">Add as new</strong> separate application
                 </span>
               </label>
             </fieldset>}
 
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="outline" onClick={discardDraft}>
+              <Button type="button" variant="outline" onClick={ctrl.discardDraft}>
                 Discard draft
               </Button>
-              <Button type="submit" disabled={isStale || !draft.company.trim() || !draft.role.trim()}>
-                {activeMatch ? 'Update application' : 'Add application'}
+              <Button type="submit" disabled={ctrl.isStale || !ctrl.draft.company.trim() || !ctrl.draft.role.trim()}>
+                {ctrl.activeMatch ? 'Update application' : 'Add application'}
               </Button>
             </div>
           </form>}
 
-          {captureError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-900">{captureError}</p>}
-          {captureStatus && !captureError && <p role="status" className="rounded-xl bg-[#edf6f1] p-3 text-xs text-[#194a41]">{captureStatus}</p>}
+          {ctrl.captureError && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-text)]">{ctrl.captureError}</p>}
+          {ctrl.captureStatus && !ctrl.captureError && <p role="status" className="rounded-xl border border-[var(--success-border)] bg-[var(--success-bg)] p-3 text-xs text-[var(--success-text)]">{ctrl.captureStatus}</p>}
         </div>}
 
         {section === 'calendar' && <div role="tabpanel" className="space-y-4">
-          <div className="rounded-xl bg-[#f5f7f4] p-3 text-xs text-[#47605a]">
-            Local timezone: <strong className="font-semibold text-[#183b36] [overflow-wrap:anywhere]">{timeZone}</strong>
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-xs text-[var(--text-secondary)]">
+            Local timezone: <strong className="font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{ctrl.timeZone}</strong>
           </div>
 
-          {pendingTasks.length > 0 && <label className="block">
+          {ctrl.pendingTasks.length > 0 && <label className="block text-[var(--text-primary)]">
             Fill from unfinished task ({date})
             <select
               className="field"
               value=""
               onChange={e => {
-                const picked = pendingTasks.find(task => task.id === e.target.value);
+                const picked = ctrl.pendingTasks.find(task => task.id === e.target.value);
                 if (!picked) return;
-                setEventTitle(picked.title.slice(0, 256));
+                ctrl.setEventTitle(picked.title.slice(0, 256));
                 const mins = Math.min(1440, Math.max(1, Math.round(picked.minutes || 30)));
-                setDuration(String(mins));
-                setCalendarError('');
+                ctrl.setDuration(String(mins));
+                ctrl.setCalendarError('');
               }}
             >
               <option value="">Choose a task to fill…</option>
-              {pendingTasks.map(task => <option key={task.id} value={task.id}>
+              {ctrl.pendingTasks.map(task => <option key={task.id} value={task.id}>
                 {task.title} ({task.minutes}m)
               </option>)}
             </select>
           </label>}
 
           <div className="grid gap-3">
-            <label>
+            <label className="text-[var(--text-primary)]">
               Event title
               <input
                 className="field"
                 required
                 maxLength={256}
                 placeholder="Interview prep or focus block"
-                value={eventTitle}
+                value={ctrl.eventTitle}
                 onChange={e => {
-                  setEventTitle(e.target.value);
-                  setCalendarError('');
+                  ctrl.setEventTitle(e.target.value);
+                  ctrl.setCalendarError('');
                 }}
               />
             </label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label>
+              <label className="text-[var(--text-primary)]">
                 Start date &amp; time
                 <input
                   type="datetime-local"
-                  className="field"
-                  value={start}
+                  className="field tabular-nums"
+                  value={ctrl.start}
                   onChange={e => {
-                    setStart(e.target.value);
-                    setCalendarError('');
+                    ctrl.setStart(e.target.value);
+                    ctrl.setCalendarError('');
                   }}
                 />
               </label>
-              <label>
+              <label className="text-[var(--text-primary)]">
                 Duration (minutes)
                 <input
                   type="number"
                   min={1}
                   max={1440}
                   step={1}
-                  className="field"
-                  value={duration}
+                  className="field tabular-nums"
+                  value={ctrl.duration}
                   onChange={e => {
-                    setDuration(e.target.value);
-                    setCalendarError('');
+                    ctrl.setDuration(e.target.value);
+                    ctrl.setCalendarError('');
                   }}
                 />
               </label>
@@ -496,44 +571,220 @@ export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan)
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={downloadIcs}>
+            <Button type="button" variant="outline" onClick={ctrl.downloadIcs}>
               <Download size={16}/>Download .ics file
             </Button>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-[#dce5df] p-3">
-            <p className="text-xs leading-relaxed text-[#47605a]">
-              Optional Google Calendar sync is separate from sign-in and requests only{' '}
-              <code className="font-mono text-[11px]">calendar.app.created</code> (a dedicated LifeOS calendar — no
-              access to your other calendars).
+          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3.5">
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Opt into a dedicated LifeOS Google Calendar without sharing your other calendars. Sign-in stays completely
+              separate from calendar access.
             </p>
-            {!clientId && <p className="text-xs text-[#5d6f6a]">
-              Live Google Calendar sync requires{' '}
-              <code className="font-mono text-[11px]">NEXT_PUBLIC_GOOGLE_CALENDAR_CLIENT_ID</code>. You can download{' '}
-              <code className="font-mono text-[11px]">.ics</code> files offline without any provider.
+            {!clientId && <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Direct Google Calendar sync is not enabled on this deployment yet — you can still download{' '}
+              <code className="font-mono text-[11px] text-[var(--text-primary)]">.ics</code> files offline for Google,
+              Apple, or Outlook Calendar.
             </p>}
-            {clientId && !token && <Button type="button" disabled={busy} onClick={connectGoogle}>
-              <CalendarPlus size={16}/>{busy ? 'Connecting…' : 'Connect Google Calendar'}
+            {clientId && !ctrl.token && <Button type="button" disabled={ctrl.busy} onClick={ctrl.connectGoogle}>
+              <CalendarPlus size={16}/>{ctrl.busy ? 'Connecting…' : 'Connect Google Calendar'}
             </Button>}
-            {clientId && token && <div className="space-y-2">
-              <p className="text-xs font-medium text-[#1b5046]">
-                {calendarId ? 'Dedicated LifeOS calendar is connected.' : 'Connected. A dedicated LifeOS calendar will be created on your first event.'}
+            {clientId && ctrl.token && <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--success-text)]">
+                {ctrl.calendarId
+                  ? 'Dedicated LifeOS calendar is connected.'
+                  : 'Connected. A dedicated LifeOS calendar will be created on your first event.'}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={busy} onClick={addToGoogleCalendar}>
-                  <CalendarPlus size={16}/>{busy ? 'Adding…' : 'Add to LifeOS calendar'}
+                <Button type="button" disabled={ctrl.busy} onClick={ctrl.addToGoogleCalendar}>
+                  <CalendarPlus size={16}/>{ctrl.busy ? 'Adding…' : 'Add to LifeOS calendar'}
                 </Button>
-                <Button type="button" variant="outline" onClick={disconnectGoogle}>
+                <Button type="button" variant="outline" onClick={ctrl.disconnectGoogle}>
                   <Unplug size={16}/>Disconnect
                 </Button>
               </div>
             </div>}
+            <details className="pt-1 text-xs">
+              <summary className="cursor-pointer font-semibold text-[var(--accent)] select-none">
+                Self-hosting / admin setup
+              </summary>
+              <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
+                Set{' '}
+                <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  NEXT_PUBLIC_GOOGLE_CALENDAR_CLIENT_ID
+                </code>{' '}
+                with an OAuth client configured for the narrow{' '}
+                <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                  calendar.app.created
+                </code>{' '}
+                scope to enable direct Google Calendar writes.
+              </p>
+            </details>
           </div>
 
-          {calendarError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-900">{calendarError}</p>}
-          {calendarStatus && !calendarError && <p role="status" className="rounded-xl bg-[#edf6f1] p-3 text-xs text-[#194a41]">{calendarStatus}</p>}
+          {ctrl.calendarError && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-text)]">{ctrl.calendarError}</p>}
+          {ctrl.calendarStatus && !ctrl.calendarError && <p role="status" className="rounded-xl border border-[var(--success-border)] bg-[var(--success-bg)] p-3 text-xs text-[var(--success-text)]">{ctrl.calendarStatus}</p>}
         </div>}
       </div>
-    </Modal>}
+    </Modal>
+  );
+}
+
+export function Connections({plan, change, date}: {plan: Plan; change: (p: Plan) => void; date: string}) {
+  const [open, setOpen] = useState(false);
+  const [section, setSection] = useState<Section>('gmail');
+  const ctrl = useConnectionsController({plan, change, date, open, setOpen});
+
+  const openModal = () => {
+    ctrl.prepareOpen();
+    setOpen(true);
+  };
+
+  return <>
+    <Button variant="outline" onClick={openModal}>
+      <Link2 size={16}/>Connections
+    </Button>
+    {open && <ConnectionsModal date={date} section={section} setSection={setSection} ctrl={ctrl} />}
+  </>;
+}
+
+export function IntegrationCards({plan, change, date}: {plan: Plan; change: (p: Plan) => void; date: string}) {
+  const [open, setOpen] = useState(false);
+  const [section, setSection] = useState<Section>('gmail');
+  const ctrl = useConnectionsController({plan, change, date, open, setOpen});
+
+  const openSection = (target: Section) => {
+    ctrl.prepareOpen();
+    setSection(target);
+    setOpen(true);
+  };
+
+  const calendarBadge = ctrl.token
+    ? {
+        label: 'Connected',
+        className: 'border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-text)]',
+      }
+    : clientId
+      ? {
+          label: 'Opt-in',
+          className: 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]',
+        }
+      : {
+          label: 'Offline .ics ready',
+          className: 'border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]',
+        };
+
+  return <>
+    <div className="grid gap-4 md:grid-cols-2">
+      <article className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <Mail size={19} aria-hidden />
+            </span>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success-text)]">
+              Ready
+            </span>
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-[var(--text-primary)]">Gmail job capture</h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+              Paste a single confirmation email or copy from the Gmail add-on to extract Company, Role, Stage, and
+              dates. Raw email text is discarded immediately — no inbox-wide access.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => openSection('gmail')}>
+              <Mail size={16}/>Capture from email
+            </Button>
+          </div>
+          <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-semibold text-[var(--accent)] select-none">
+              Self-hosting / admin setup
+            </summary>
+            <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
+              Deploy the optional single-message Gmail add-on from{' '}
+              <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                integrations/gmail
+              </code>{' '}
+              to copy structured fields directly from an open confirmation email.
+            </p>
+          </details>
+        </div>
+      </article>
+
+      <article className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <CalendarPlus size={19} aria-hidden />
+            </span>
+            <span className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${calendarBadge.className}`}>
+              {calendarBadge.label}
+            </span>
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-[var(--text-primary)]">Google Calendar</h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+              Export any focus block as a universal <code className="font-mono text-xs text-[var(--text-primary)]">.ics</code>{' '}
+              calendar file for Google, Apple, or Outlook — or opt into a dedicated LifeOS Google Calendar without
+              sharing your other calendars.
+            </p>
+            {!clientId && (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                Direct Google Calendar sync is not enabled on this deployment yet — you can still download{' '}
+                <code className="font-mono text-[11px]">.ics</code> files offline for Google, Apple, or Outlook Calendar.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => openSection('calendar')}>
+              <CalendarPlus size={16}/>Schedule focus block
+            </Button>
+            {clientId && !ctrl.token && (
+              <Button type="button" variant="outline" disabled={ctrl.busy} onClick={ctrl.connectGoogle}>
+                {ctrl.busy ? 'Connecting…' : 'Connect Google Calendar'}
+              </Button>
+            )}
+            {clientId && ctrl.token && (
+              <Button type="button" variant="outline" onClick={ctrl.disconnectGoogle}>
+                <Unplug size={16}/>Disconnect
+              </Button>
+            )}
+          </div>
+          {ctrl.calendarError && !open && (
+            <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger-text)]">
+              {ctrl.calendarError}
+            </p>
+          )}
+          {ctrl.calendarStatus && !ctrl.calendarError && !open && (
+            <p role="status" className="rounded-xl border border-[var(--success-border)] bg-[var(--success-bg)] p-2.5 text-xs text-[var(--success-text)]">
+              {ctrl.calendarStatus}
+            </p>
+          )}
+          <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-semibold text-[var(--accent)] select-none">
+              Self-hosting / admin setup
+            </summary>
+            <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
+              Configure{' '}
+              <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                NEXT_PUBLIC_GOOGLE_CALENDAR_CLIENT_ID
+              </code>{' '}
+              with OAuth scope{' '}
+              <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                calendar.app.created
+              </code>{' '}
+              to enable direct writes to a dedicated LifeOS calendar.
+            </p>
+          </details>
+        </div>
+      </article>
+    </div>
+    {open && <ConnectionsModal date={date} section={section} setSection={setSection} ctrl={ctrl} />}
   </>;
 }
