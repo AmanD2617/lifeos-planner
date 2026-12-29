@@ -1,4 +1,4 @@
-import type {Day, Job} from './contract';
+import type {Day, Job, PersonalTask, Plan} from './contract';
 
 export function dateKey(date: Date) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
@@ -115,10 +115,48 @@ export function tasks(key:string, mode:Day['mode']='Regular') {
   return light?list.filter(item=>[0,1,2,7,8].includes(item.id)):list;
 }
 
-export function progress(key:string,day:Day={}) {
-  const list=tasks(key,day.mode);
-  const done=list.filter(item=>day[item.id]).length;
-  return {done,total:list.length,percent:Math.round(100*done/list.length)};
+export function progress(key:string,day:Day={},legacy=true) {
+  const list=legacy?tasks(key,day.mode):[];
+  const personal=day.custom??[];
+  const total=list.length+personal.length;
+  const done=list.filter(item=>day[item.id]).length+personal.filter(item=>item.done).length;
+  return {done,total,percent:total?Math.round(100*done/total):0};
+}
+
+export function plannedMinutes(key:string,day:Day={},legacy=true) {
+  const preset=legacy?tasks(key,day.mode):[];
+  return [...preset,...(day.custom??[])].reduce((n,t)=>n+t.minutes,0);
+}
+
+export type TaskSelection={date:string;original?:PersonalTask};
+export const dailyLimit=100;
+
+export function taskChanged(plan:Plan,{date,original}:TaskSelection) {
+  if(!original)return false;
+  const current=plan.days[date]?.custom?.find(task=>task.id===original.id);
+  return !current || current.title!==original.title || current.minutes!==original.minutes || current.done!==original.done;
+}
+
+// Rebase a single edit on the latest plan, including updates to other tasks and notes.
+export function changeTask(plan:Plan,selection:TaskSelection,date:string,next:PersonalTask|null):Plan|null {
+  const {date:source,original}=selection;
+  if(taskChanged(plan,selection)||(!original&&!next))return null;
+  const days={...plan.days};
+  const list=days[source]?.custom??[];
+  if(original){
+    if(next&&next.id!==original.id)return null;
+    if(next&&source===date){
+      days[source]={...days[source],custom:list.map(t=>t.id===original.id?next:t)};
+      return {...plan,days};
+    }
+    days[source]={...days[source],custom:list.filter(t=>t.id!==original.id)};
+  }
+  if(next){
+    const target=days[date]?.custom??[];
+    if(target.length>=dailyLimit||target.some(t=>t.id===next.id))return null;
+    days[date]={...days[date],custom:[...target,next]};
+  }
+  return {...plan,days};
 }
 
 export function due(job:Job,today:string) {
