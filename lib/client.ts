@@ -5,22 +5,27 @@ import { maxBodyBytes, planSchema } from "./server/validation";
 
 const date = z.iso.date();
 const legacy = z.object({
+  lifeosVersion: z.literal(1).optional(),
   jobs: z.array(z.looseObject({ applied: z.union([date, z.literal("")]) })),
   days: z.record(date, z.unknown()),
 });
 
 export function readBackup(text: string): Plan {
-  const { jobs, days } = legacy.parse(JSON.parse(text));
+  const { jobs, days, lifeosVersion } = legacy.parse(JSON.parse(text));
   return planSchema.parse({
     jobs: jobs
       .filter(job => !job.applied || job.applied >= cutoff)
       .map(job => ({ channel: "Unknown", ...job })),
-    days: Object.fromEntries(Object.entries(days).filter(([day]) => day >= cutoff)),
+    days: lifeosVersion === 1 ? days : Object.fromEntries(Object.entries(days).filter(([day]) => day >= cutoff)),
   });
 }
 
+export function serializeBackup(plan: Plan) {
+  return JSON.stringify({ ...plan, lifeosVersion: 1 });
+}
+
 export function downloadBackup(plan: Plan) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(plan)], {
+  const url = URL.createObjectURL(new Blob([serializeBackup(plan)], {
     type: "application/json",
   }));
   const anchor = document.createElement("a");
@@ -200,7 +205,7 @@ export class PlanSync {
       if (this.stopped) return;
       const detail = `${data.jobs.length} jobs and ${Object.keys(data.days).length} days`;
       if (this.unsaved || !window.confirm(
-        `Replace your plan on all devices with ${detail}? Records before ${cutoff} are excluded.`,
+        `Replace your plan on all devices with ${detail}? Jobs and legacy daily notes before ${cutoff} are excluded.`,
       )) {
         this.show(this.unsaved ? pending : saved);
         this.schedule(this.unsaved ? 0 : 10000);
