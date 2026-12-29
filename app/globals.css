@@ -55,6 +55,7 @@ button:disabled { cursor: default; }
 }
 
 .sidebar nav button {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -329,11 +330,31 @@ textarea.field { resize: vertical; }
     width: 100%;
     border-right: none;
     border-top: 1px solid #ffffff16;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     box-shadow: 0 -2px 12px rgba(12, 46, 42, 0.12);
   }
-  .sidebar nav { grid-template-columns: repeat(4, 1fr); margin: 0; gap: 2px; }
-  .sidebar nav button { justify-content: center; flex-direction: column; padding: 7px 0; gap: 4px; font-size: 11px; }
+  .sidebar nav { grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; gap: 2px; }
+  .sidebar nav button {
+    justify-content: center;
+    flex-direction: column;
+    padding: 6px 2px;
+    gap: 3px;
+    font-size: 10px;
+    line-height: 1.2;
+    min-width: 0;
+  }
+  .sidebar nav button svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .sidebar nav button .nav-label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .sidebar .brand, .account { display: none; }
   .bar .brand { display: flex; font-size: 21px; padding: 0; gap: 6px; }
   .bar .brand svg { fill: #115c52; width: 26px; }

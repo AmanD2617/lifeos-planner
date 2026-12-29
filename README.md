@@ -1,6 +1,6 @@
 # LifeOS
 
-LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified Google account has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day**, track applications, and manage backups and cleanup inside **Settings**. The original owner also keeps the existing study roadmap.
+LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified Google account has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day** or the full-page **AI** view, track applications, and manage backups and cleanup inside the full-page **Settings** view. The original owner also keeps the existing study roadmap.
 
 ## Run locally
 
@@ -32,14 +32,14 @@ npm run dev
 
 ## Settings, backups, cleanup & reminders
 
-Open **Settings** from the workspace header to inspect storage usage, restore backups, download encrypted archives, configure completed-task cleanup, and manage local reminders.
+Open **Settings** from the left navigation menu (bottom bar on mobile) for a full-page workspace view to inspect storage usage, restore backups, download encrypted archives, configure completed-task cleanup, and manage local reminders.
 
 - **Storage meter**: Measures the serialized save payload against the **4.00 MiB** save limit, showing Day, Task, Job and Trash counts with amber warnings at 70% and red alerts at 85%.
 - **Preview-before-restore**: Backup import lives exclusively inside **Settings** (never directly on the main dashboard header). Selecting a `.json` or `.lifeos` file validates it locally and displays a side-by-side comparison of Current vs Backup counts without writing to the server until you explicitly confirm. Restores are blocked if your plan changes, has unsaved edits, or is in conflict.
 - **Plain JSON & encrypted `.lifeos` backups**: Download a plain JSON copy anytime via **Export** or **Settings**, or create a device-encrypted `.lifeos` archive in **Settings** using Web Crypto **AES-256-GCM** with **PBKDF2-SHA256 (600,000 iterations)** and a passphrase of at least 12 characters. Passphrases are never stored or sent to the server; if forgotten, the `.lifeos` file cannot be recovered. Downloaded backup files do not expire automatically—delete old local copies when no longer needed.
 - **Cleanup safety**: Any backup containing `cleanup: "auto"` is downgraded to reminders (`"ask"`) on restore so restored tasks are never silently removed.
 - **Device-only reminders**: Daily check-in reminders and optional browser notification opt-in are stored in `localStorage` on the current device only and never synced to the cloud.
-- **Focus, Weekly review & Connections**: Use **Plan my day** on the Daily plan to budget and order tasks (with optional session-only OpenAI/Gemini/Grok ranking and local fallback), review planned vs completed time and rollover counts in **Weekly plan**, and open **Connections** to parse pasted confirmation emails into job drafts locally (optionally copied from `integrations/gmail`, with no Gmail OAuth token held in the web app) or export `.ics` files and optionally add approved events to a dedicated `calendar.app.created` Google Calendar with session-only consent.
+- **Focus, AI, Weekly review & Connections**: Use **Plan my day** on the Daily plan or open the full-page **AI** view in the left navigation menu to budget and order tasks (with optional session-only OpenAI/Gemini/Grok ranking and local fallback), review planned vs completed time and rollover counts in **Weekly plan**, and open **Connections** to parse pasted confirmation emails into job drafts locally (optionally copied from `integrations/gmail`, with no Gmail OAuth token held in the web app) or export `.ics` files and optionally add approved events to a dedicated `calendar.app.created` Google Calendar with session-only consent.
 
 The importer expects a top-level `jobs` array and a `days` object keyed by ISO date. It ignores unrelated top-level flags, supplies `Unknown` for a missing job channel and preserves all daily entries in version 1 exports. It excludes unversioned legacy days and dated applications before **21 November 2026**. Undated applications remain. Import replaces the signed-in account's entire plan across devices. Each day accepts up to 100 tasks with unique UUIDs, titles of 1–200 characters and durations of 1–1440 whole minutes. A save request can be at most 4 MiB.
 

@@ -5,7 +5,7 @@ import {
   ArrowUpRight, Bell, BookOpen, BriefcaseBusiness, CalendarDays, CalendarRange,
   ChevronLeft, ChevronRight, Clock3, Cloud, CodeXml, Download, Dumbbell, Feather,
   GitBranch, Handshake, LayoutGrid, ListChecks, LogOut, MessagesSquare, Network,
-  NotebookPen, Settings as SettingsIcon, SquareTerminal, Target,
+  NotebookPen, Settings as SettingsIcon, Sparkles, SquareTerminal, Target,
 } from 'lucide-react';
 import type { DashboardProps, Day, PersonalTask, Plan } from '@/lib/contract';
 import {
@@ -15,7 +15,7 @@ import {
 import { usage } from '@/lib/storage';
 import { CleanupNotice } from './Cleanup';
 import { Connections } from './Connections';
-import { Focus } from './Focus';
+import { AiWorkspace, Focus, type AiSessionConfig } from './Focus';
 import { Jobs } from './Jobs';
 import { Landscape, Mark } from './Landscape';
 import { ReminderBanner } from './Reminders';
@@ -28,6 +28,8 @@ const tabs = [
   { label: 'Weekly plan', icon: CalendarRange },
   { label: 'Goals', icon: Target },
   { label: 'Jobs', icon: BriefcaseBusiness },
+  { label: 'AI', icon: Sparkles },
+  { label: 'Settings', icon: SettingsIcon },
 ];
 
 const symbols = [
@@ -187,10 +189,14 @@ function Overview({
   change,
   legacy,
   actions,
+  aiConfig,
+  onAiConfigChange,
 }: CalendarProps & {
   actions: TaskActions;
   openJobs: (due: boolean) => void;
   change: DashboardProps['change'];
+  aiConfig: AiSessionConfig;
+  onAiConfigChange: (next: AiSessionConfig) => void;
 }) {
   const day = plan.days[date] ?? {};
   const update = (patch: Day) => change({ ...plan, days: { ...plan.days, [date]: { ...day, ...patch } } });
@@ -227,7 +233,13 @@ function Overview({
         <div className="grid gap-5 content-start min-w-0">
           <Calendar {...{ date, today, pick, plan, legacy }} />
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <Focus plan={plan} change={change} date={date} />
+            <Focus
+              plan={plan}
+              change={change}
+              date={date}
+              aiConfig={aiConfig}
+              onAiConfigChange={onAiConfigChange}
+            />
             <Connections plan={plan} change={change} date={date} />
           </div>
           <Checklist {...{ date, day, update, legacy, actions }} />
@@ -455,17 +467,19 @@ function Weekly({
             {rolloverTasks > 0 && <span className="block text-xs font-medium text-[#8a5514]">{rolloverTasks} from earlier days</span>}
           </dd>
         </div>
-        <button
-          type="button"
-          onClick={openJobs}
-          className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] px-3.5 py-3 text-left transition-colors hover:bg-[#f1ede2]"
-        >
+        <div className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] px-3.5 py-3">
           <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#5b6c67]">Follow-ups due</dt>
-          <dd className="mt-1 flex items-center justify-between text-base font-bold text-[#14332f]">
-            <span>{dueFollowUps} due</span>
-            <ChevronRight size={15} className="text-[#5b6c67]" />
+          <dd className="mt-1">
+            <button
+              type="button"
+              onClick={openJobs}
+              className="flex w-full items-center justify-between text-left text-base font-bold text-[#14332f] transition-colors hover:text-[#115c52]"
+            >
+              <span>{dueFollowUps} due</span>
+              <ChevronRight size={15} className="text-[#5b6c67]" aria-hidden />
+            </button>
           </dd>
-        </button>
+        </div>
       </dl>
 
       {week && Object.entries({
@@ -519,7 +533,7 @@ export default function Dashboard({
   const [tab, setTab] = useState(0);
   const [showDue, setDue] = useState(false);
   const [selection, edit] = useState<TaskSelection | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiSessionConfig>({ provider: 'OpenAI', model: '', secret: '' });
 
   const planUsage = usage(plan);
   const storageAlert = planUsage.percent >= 70;
@@ -560,12 +574,22 @@ export default function Dashboard({
           {tabs.map(({ label, icon: Icon }, i) => (
             <button
               key={i}
+              type="button"
               data-testid={i === 3 ? 'jobs-tab' : undefined}
+              title={i === 5 && storageAlert ? `Settings (${Math.round(planUsage.percent)}% storage used)` : undefined}
               onClick={() => navigate(i)}
               aria-current={tab === i ? 'page' : undefined}
             >
-              <Icon size={20} />
-              {label}
+              <Icon size={20} aria-hidden />
+              <span className="nav-label">{label}</span>
+              {i === 5 && storageAlert && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-1.5 right-1.5 lg:static lg:ml-auto size-2 rounded-full ${
+                    planUsage.percent >= 85 ? 'bg-[#f87171]' : 'bg-[#efc46d]'
+                  }`}
+                />
+              )}
             </button>
           ))}
         </nav>
@@ -598,24 +622,6 @@ export default function Dashboard({
           </button>
           <button
             type="button"
-            className="action relative"
-            aria-label="Settings"
-            title={storageAlert ? `Settings (${Math.round(planUsage.percent)}% storage used)` : 'Settings'}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <SettingsIcon size={16} />
-            <span>Settings</span>
-            {storageAlert && (
-              <span
-                aria-hidden="true"
-                className={`absolute top-1.5 right-1.5 size-2 rounded-full ${
-                  planUsage.percent >= 85 ? 'bg-[#b91c1c]' : 'bg-[#c78b34]'
-                }`}
-              />
-            )}
-          </button>
-          <button
-            type="button"
             className="action"
             aria-label="Sign out"
             title="Sign out"
@@ -638,12 +644,16 @@ export default function Dashboard({
         <CleanupNotice
           plan={plan}
           change={change}
-          open={() => setSettingsOpen(true)}
-          enabled={!conflict && !unsaved && !settingsOpen && !selection}
+          open={() => navigate(5)}
+          enabled={!conflict && !unsaved && tab !== 5 && !selection}
         />
 
         {tab === 0 ? (
-          <Overview {...{ date, today, pick, plan, change, legacy, actions }} openJobs={due => navigate(3, due)} />
+          <Overview
+            {...{ date, today, pick, plan, change, legacy, actions, aiConfig }}
+            onAiConfigChange={setAiConfig}
+            openJobs={due => navigate(3, due)}
+          />
         ) : tab === 3 ? (
           <Jobs
             jobs={plan.jobs}
@@ -654,6 +664,27 @@ export default function Dashboard({
           />
         ) : tab === 2 ? (
           <Goals plan={plan} legacy={legacy} open={openDay} />
+        ) : tab === 4 ? (
+          <AiWorkspace
+            plan={plan}
+            change={change}
+            date={date}
+            aiConfig={aiConfig}
+            onAiConfigChange={setAiConfig}
+            onAddTask={() => edit({ date })}
+          />
+        ) : tab === 5 ? (
+          <Settings
+            accountKey={email}
+            plan={plan}
+            change={change}
+            download={download}
+            commitRestore={commitRestore}
+            conflict={conflict}
+            unsaved={unsaved}
+            close={() => navigate(0)}
+            onOpenAi={() => navigate(4)}
+          />
         ) : (
           <Weekly {...{ date, today, pick, plan, legacy, actions }} open={openDay} openJobs={() => navigate(3, true)} />
         )}
@@ -668,19 +699,6 @@ export default function Dashboard({
               pick(d);
               edit(null);
             }}
-          />
-        )}
-
-        {settingsOpen && (
-          <Settings
-            accountKey={email}
-            plan={plan}
-            change={change}
-            download={download}
-            commitRestore={commitRestore}
-            conflict={conflict}
-            unsaved={unsaved}
-            close={() => setSettingsOpen(false)}
           />
         )}
       </main>
