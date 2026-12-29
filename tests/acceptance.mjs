@@ -49,6 +49,16 @@ export default async function acceptance({page,browser,origin}){
   console.log('PASS: independent Google accounts and invalid task rejection');
  }
  await signIn(page);
+ assert.equal(await page.getByTestId('backup-import').count(),0);
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ const input=page.getByTestId('backup-import');
+ await input.setInputFiles({name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...empty,lifeosVersion:1}))});
+ await page.getByTestId('restore-preview').waitFor();
+ assert.equal((await get()).data.jobs[0].company,'QA Labs');
+ await page.getByRole('button',{name:'Close dialog'}).click();
+ await page.getByRole('button',{name:'Plan my day',exact:true}).click();
+ await page.getByRole('dialog').waitFor();
+ await page.getByRole('button',{name:'Close dialog'}).click();
  await page.getByTestId('add-task').first().click();
  await page.getByTestId('task-title').fill('Review project notes');
  await page.getByTestId('save-task').click();
