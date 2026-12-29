@@ -5,6 +5,7 @@ import { createClient, type Session, type SupabaseClient } from "@supabase/supab
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import Dashboard from "@/components/Dashboard";
 import { Landscape, Mark } from "@/components/Landscape";
+import { Modal } from "@/components/ui/dialog";
 import { ApiError, downloadBackup, planRequest, PlanSync, type View } from "@/lib/client";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -403,17 +404,145 @@ function Workspace({ session }: { session: Session }) {
   );
 }
 
+function PasswordRecoveryModal({ close }: { close: () => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+
+  function closeAndClear() {
+    setPassword("");
+    setConfirm("");
+    setError("");
+    close();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const { error: updateError } = await supabase().auth.updateUser({ password });
+      if (updateError) throw updateError;
+      setPassword("");
+      setConfirm("");
+      setDone(true);
+    } catch {
+      setError("Unable to update password. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Reset password" close={closeAndClear}>
+      {done ? (
+        <div className="grid gap-4">
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            Your password has been updated.
+          </p>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={closeAndClear}
+              className="flex min-h-10 cursor-pointer items-center justify-center rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] shadow-xs transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={submit} noValidate className="grid min-w-0 gap-3.5">
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            Choose a new password for your LifeOS account.
+          </p>
+          <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--text-primary)]">
+            New password
+            <input
+              type="password"
+              autoComplete="new-password"
+              disabled={busy}
+              className="field"
+              placeholder="At least 8 characters"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              minLength={8}
+              required
+            />
+          </label>
+          <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--text-primary)]">
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              disabled={busy}
+              className="field"
+              placeholder="Re-enter your new password"
+              value={confirm}
+              onChange={event => setConfirm(event.target.value)}
+              minLength={8}
+              required
+            />
+          </label>
+
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-text)]"
+            >
+              {error}
+            </p>
+          )}
+
+          <div className="mt-1 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={closeAndClear}
+              className="flex min-h-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex min-h-10 cursor-pointer items-center justify-center rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-60"
+            >
+              {busy ? "Updating password…" : "Update password"}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 export default function Page() {
   const [session, setSession] = useState<Session | null>();
   const [message, setMessage] = useState("");
   const [redirecting, setRedirecting] = useState(false);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
 
   useEffect(() => {
     if (!url || !key) return;
     try {
-      const { data } = supabase().auth.onAuthStateChange((_, current) => {
+      const { data } = supabase().auth.onAuthStateChange((event, current) => {
         setSession(current);
         setRedirecting(false);
+        if (event === "PASSWORD_RECOVERY") {
+          setPasswordRecovery(true);
+        } else if (event === "SIGNED_OUT") {
+          setPasswordRecovery(false);
+        }
         if (current) setMessage("");
         else if (new URLSearchParams(location.search).has("error")) {
           setMessage("Sign-in was cancelled or failed. Try again.");
@@ -439,16 +568,28 @@ export default function Page() {
     }
   }
 
-  if (!url || !key) return <Entry message="Configure Supabase to enable Google sign-in." />;
-  if (session) return <Workspace key={session.user.id} session={session} />;
-  if (session === undefined) return <Entry message={message || "Checking your session…"} />;
+  let content: ReactNode;
+  if (!url || !key) content = <Entry message="Configure Supabase to enable Google sign-in." />;
+  else if (session) content = <Workspace key={session.user.id} session={session} />;
+  else if (session === undefined) content = <Entry message={message || "Checking your session…"} />;
+  else {
+    content = (
+      <Entry
+        action={redirecting ? undefined : signIn}
+        label="Continue with Google"
+        message={redirecting ? "Opening Google…" : message || "Sign in with Google or email to open your private planner."}
+      >
+        <EmailAuthSection disabled={redirecting} onMessage={setMessage} />
+      </Entry>
+    );
+  }
+
   return (
-    <Entry
-      action={redirecting ? undefined : signIn}
-      label="Continue with Google"
-      message={redirecting ? "Opening Google…" : message || "Sign in with Google or email to open your private planner."}
-    >
-      <EmailAuthSection disabled={redirecting} onMessage={setMessage} />
-    </Entry>
+    <>
+      {passwordRecovery && (
+        <PasswordRecoveryModal close={() => setPasswordRecovery(false)} />
+      )}
+      {content}
+    </>
   );
 }

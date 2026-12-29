@@ -437,7 +437,7 @@ export function ReadingCard({
           value={kindFilter}
           onChange={e => setKindFilter(e.target.value as ReadingKind | '')}
         >
-          <option value="">All</option>
+          <option value="">All types</option>
           {readingKinds.map(k => (
             <option key={k} value={k}>
               {k}
@@ -450,7 +450,7 @@ export function ReadingCard({
           value={statusFilter}
           onChange={e => setStatusFilter(e.target.value as ReadingStatus | '')}
         >
-          <option value="">All</option>
+          <option value="">All statuses</option>
           {readingStatuses.map(s => (
             <option key={s} value={s}>
               {s}
