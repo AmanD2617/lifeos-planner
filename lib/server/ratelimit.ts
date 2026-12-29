@@ -21,6 +21,8 @@ export type RateLimitDecision = {
 
 export type RateLimitFetch = typeof fetch;
 
+export const PREAUTH_IP_LIMIT_MULTIPLIER = 5;
+
 const DEFAULT_MAX_READS = 120;
 const DEFAULT_MAX_WRITES = 60;
 const DEFAULT_WINDOW_SEC = 60;
@@ -177,12 +179,20 @@ export async function checkRateLimit(opts: {
   identifier: string;
   env?: Record<string, string | undefined>;
   config?: RateLimitConfig;
+  limitMultiplier?: number;
   fetchImpl?: RateLimitFetch;
   now?: () => number;
   limiter?: ReturnType<typeof createMemoryRateLimiter>;
 }): Promise<RateLimitDecision> {
   const config = opts.config ?? parseRateLimitConfig(opts.env);
-  const limit = opts.kind === 'write' ? config.maxWrites : config.maxReads;
+  const baseLimit = opts.kind === 'write' ? config.maxWrites : config.maxReads;
+  const multiplier =
+    opts.limitMultiplier !== undefined &&
+    Number.isFinite(opts.limitMultiplier) &&
+    opts.limitMultiplier >= 1
+      ? Math.floor(opts.limitMultiplier)
+      : 1;
+  const limit = Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, baseLimit * multiplier));
   const windowSec = config.windowSec;
   const key = rateLimitKey(opts.kind, opts.identifier);
 
