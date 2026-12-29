@@ -2,7 +2,6 @@ import { z } from "zod";
 import { cutoff, endpoint, type Plan, type Snapshot } from "./contract";
 import { maxBodyBytes, planSchema } from "./server/validation";
 
-
 const date = z.iso.date();
 const legacy = z.object({
   lifeosVersion: z.literal(1).optional(),
@@ -11,8 +10,11 @@ const legacy = z.object({
 });
 
 export function readBackup(text: string): Plan {
-  const { jobs, days, lifeosVersion } = legacy.parse(JSON.parse(text));
+  const raw = JSON.parse(text);
+  const { jobs, days, lifeosVersion } = legacy.parse(raw);
   return planSchema.parse({
+    ...(raw.trash !== undefined ? { trash: raw.trash } : {}),
+    ...(raw.cleanup !== undefined ? { cleanup: raw.cleanup === "auto" ? "ask" : raw.cleanup } : {}),
     jobs: jobs
       .filter(job => !job.applied || job.applied >= cutoff)
       .map(job => ({ channel: "Unknown", ...job })),
@@ -77,6 +79,7 @@ export type View = {
   status: string;
   conflict?: boolean;
   importing?: boolean;
+  unsaved?: boolean;
 };
 
 const saved = "Saved";
@@ -109,7 +112,11 @@ export class PlanSync {
 
   private show(status: string, importing = false) {
     if (!this.stopped) this.publish({
-      data: this.draft ?? this.base?.data, status, importing, conflict: this.conflict,
+      data: this.draft ?? this.base?.data,
+      status,
+      importing,
+      conflict: this.conflict,
+      unsaved: this.unsaved,
     });
   }
 
@@ -186,6 +193,34 @@ export class PlanSync {
       this.schedule(10000);
     } catch (error) {
       this.handleError(error, false);
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  applyRestore = async (data: Plan, expectedBase: Plan): Promise<boolean> => {
+    if (
+      this.stopped ||
+      !this.base ||
+      this.conflict ||
+      this.busy ||
+      this.unsaved ||
+      this.base.data !== expectedBase
+    ) {
+      return false;
+    }
+    this.busy = true;
+    clearTimeout(this.timer);
+    this.show("Restoring backup…", true);
+    try {
+      this.base = await this.request({ revision: this.base.revision, data });
+      if (this.stopped) return false;
+      this.show("Backup restored");
+      this.schedule(10000);
+      return true;
+    } catch (error) {
+      this.handleError(error, true);
+      return false;
     } finally {
       this.busy = false;
     }

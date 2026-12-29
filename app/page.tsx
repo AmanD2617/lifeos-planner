@@ -31,39 +31,48 @@ function Entry({ message, action, label, recover }: {
   recover?: () => void;
 }) {
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f5f7f4] p-4 sm:p-10">
-      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-xl shadow-teal-950/10 md:grid-cols-[1.15fr_1fr]">
-        <div className="relative isolate min-h-60 overflow-hidden bg-[#133c37] md:min-h-[32rem]">
+    <main className="grid min-h-dvh place-items-center bg-[#f4f2ec] p-4 sm:p-10">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-[#e2dfd5] bg-[#fffefb] shadow-[0_14px_38px_rgba(12,46,42,0.09)] md:grid-cols-[1.15fr_1fr]">
+        <div className="relative isolate min-h-60 overflow-hidden bg-[#0c3330] md:min-h-[32rem]">
           <Landscape />
           <div className="relative flex h-full flex-col justify-between gap-12 p-7 text-white sm:p-12">
             <div className="flex items-center gap-3 text-2xl font-bold"><Mark />LifeOS</div>
             <h1 className="max-w-[13ch] text-4xl leading-[1.1] font-bold tracking-tight text-white sm:text-5xl">
-              One day <br />at a time<span className="text-[#f5ca76]">.</span>
+              One day <br />at a time<span className="text-[#efc26b]">.</span>
             </h1>
           </div>
         </div>
         <section className="flex flex-col justify-center gap-5 p-7 sm:p-12">
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-teal-800 uppercase">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[#1c6257] uppercase">
             <LockKeyhole size={15} aria-hidden /> Private workspace
           </div>
-          <h2 className="text-3xl font-bold tracking-tight">{recover ? "Save your draft" : "Welcome back"}</h2>
-          <p className="text-sm leading-relaxed text-slate-600">
+          <h2 className="text-3xl font-bold tracking-tight text-[#14332f]">
+            {recover ? "Save your draft" : "Welcome back"}
+          </h2>
+          <p className="text-sm leading-relaxed text-[#526560]">
             {recover
-              ? "Your session expired before your edits were saved. Download a private copy of your plan before signing out. You can import it after signing in again."
+              ? "Your session expired before your edits were saved. Download a private copy of your plan before signing out. You can restore it from Settings after signing in again."
               : "Plan your week, track practice and follow up on applications across your devices."}
           </p>
-          {recover && <button type="button" onClick={recover}
-            className="min-h-12 cursor-pointer rounded-xl bg-[#f5ca76] px-3 text-sm font-semibold text-[#133c37] hover:bg-amber-200">
-            Download draft
-          </button>}
-          {action && <button
-            type="button"
-            onClick={action}
-            className="mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[#133c37] px-3 text-sm font-semibold text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-4"
-          >
-            {label} <ArrowRight size={17} aria-hidden />
-          </button>}
-          <p className="text-sm text-slate-600" role="status">{message}</p>
+          {recover && (
+            <button
+              type="button"
+              onClick={recover}
+              className="min-h-12 cursor-pointer rounded-xl bg-[#efc26b] px-3 text-sm font-semibold text-[#133430] hover:bg-[#f5d28a] transition-colors"
+            >
+              Download draft
+            </button>
+          )}
+          {action && (
+            <button
+              type="button"
+              onClick={action}
+              className="mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[#0c3330] px-3 text-sm font-semibold text-white hover:bg-[#144a44] transition-colors focus-visible:outline-2 focus-visible:outline-offset-4"
+            >
+              {label} <ArrowRight size={17} aria-hidden />
+            </button>
+          )}
+          <p className="text-sm text-[#526560]" role="status">{message}</p>
         </section>
       </div>
     </main>
@@ -117,38 +126,75 @@ function Workspace({ session }: { session: Session }) {
   if (denied) {
     const draft = denied === 401 && state?.sync.unsaved ? state.view.data : undefined;
     if (draft) {
-      return <Entry action={signOut} label="Sign out" recover={() => downloadBackup(draft)}
-        message={error || "Importing a backup replaces your cloud plan. Review any changes from other devices first."} />;
+      return (
+        <Entry
+          action={signOut}
+          label="Sign out"
+          recover={() => downloadBackup(draft)}
+          message={error || "Restoring a backup from Settings replaces your cloud plan. Review any changes from other devices first."}
+        />
+      );
     }
-    return <Entry action={signOut} label="Sign out" message={error || (denied === 403
-      ? "This account cannot open the planner. Sign in again with a verified Google account."
-      : "Your session expired. Sign out and reconnect.")} />;
+    return (
+      <Entry
+        action={signOut}
+        label="Sign out"
+        message={error || (denied === 403
+          ? "This account cannot open the planner. Sign in again with a verified Google account."
+          : "Your session expired. Sign out and reconnect.")}
+      />
+    );
   }
 
   const plan = state?.view.data;
   if (!state || !plan) {
-    return <Entry action={signOut} label="Sign out"
-      message={error || state?.view.status || "Opening your plan…"} />;
+    return (
+      <Entry
+        action={signOut}
+        label="Sign out"
+        message={error || state?.view.status || "Opening your plan…"}
+      />
+    );
   }
 
   const { sync, view } = state;
   const download = () => downloadBackup(plan);
-  return <>
-    {view.conflict && (
-      <div role="alert" className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 bg-amber-100 p-4 text-sm text-amber-950">
-        The cloud plan changed. Save a copy of this version before reloading.
-        <button className="font-bold underline" onClick={download}>Download copy</button>
-        <button className="font-bold underline" onClick={() => {
-          if (window.confirm("Discard local changes and load the latest cloud plan?")) void sync.reload();
-        }}>Reload cloud plan</button>
+  return (
+    <>
+      {view.conflict && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-[#e7d19d] bg-[#fcf3dc] p-4 text-sm text-[#6b420b]"
+        >
+          The cloud plan changed. Save a copy of this version before reloading.
+          <button className="font-bold underline" onClick={download}>Download copy</button>
+          <button
+            className="font-bold underline"
+            onClick={() => {
+              if (window.confirm("Discard local changes and load the latest cloud plan?")) void sync.reload();
+            }}
+          >
+            Reload cloud plan
+          </button>
+        </div>
+      )}
+      <div inert={view.importing}>
+        <Dashboard
+          legacy={legacy}
+          plan={plan}
+          change={sync.change}
+          signOut={signOut}
+          download={download}
+          restore={sync.restore}
+          email={session.user.email ?? ""}
+          status={error || view.status}
+          conflict={!!view.conflict}
+          unsaved={!!view.unsaved}
+          commitRestore={sync.applyRestore}
+        />
       </div>
-    )}
-    <div inert={view.importing}>
-      <Dashboard legacy={legacy} plan={plan} change={sync.change} signOut={signOut}
-        download={download} restore={sync.restore} email={session.user.email ?? ""}
-        status={error || view.status} />
-    </div>
-  </>;
+    </>
+  );
 }
 
 export default function Page() {
@@ -190,6 +236,11 @@ export default function Page() {
   if (!url || !key) return <Entry message="Configure Supabase to enable Google sign-in." />;
   if (session) return <Workspace key={session.user.id} session={session} />;
   if (session === undefined) return <Entry message={message || "Checking your session…"} />;
-  return <Entry action={redirecting ? undefined : signIn} label="Continue with Google"
-    message={redirecting ? "Opening Google…" : message || "Sign in with Google to open your private planner."} />;
+  return (
+    <Entry
+      action={redirecting ? undefined : signIn}
+      label="Continue with Google"
+      message={redirecting ? "Opening Google…" : message || "Sign in with Google to open your private planner."}
+    />
+  );
 }

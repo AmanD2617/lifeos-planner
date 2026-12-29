@@ -1,6 +1,6 @@
 # LifeOS
 
-LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified Google account has a private plan. Add, edit, complete and remove tasks from daily and weekly views. The original owner also keeps the existing study roadmap.
+LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified Google account has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day**, track applications, and manage backups and cleanup inside **Settings**. The original owner also keeps the existing study roadmap.
 
 ## Run locally
 
@@ -30,13 +30,25 @@ npm run dev
 
 5. Open [LifeOS](http://localhost:3000/) and choose **Continue with Google**. The API verifies the Supabase session, confirmed email and Google provider on every request. For open sign-up, allow new users in Supabase and make sure the Google OAuth audience permits the intended users. While Google is in testing mode, access can be limited to test accounts. Verify with two accounts that each sees only its own data. Confirm that edits reach **Saved** and appear on a second device.
 
-## Back up and import
+## Settings, backups, cleanup & reminders
 
-Download a JSON backup before replacing any data. Store it privately outside the repository. It contains plain text, including application notes. To migrate from an earlier planner, export its JSON separately and select that file in the dashboard's import control. Never paste planner data into source code or put a backup under `public/`.
+Open **Settings** from the workspace header to inspect storage usage, restore backups, download encrypted archives, configure completed-task cleanup, and manage local reminders.
 
-The importer expects a top-level `jobs` array and a `days` object keyed by ISO date. It ignores unrelated top-level flags, supplies `Unknown` for a missing job channel and preserves all daily entries in version 1 exports. It excludes unversioned legacy days and dated applications before **21 November 2026**. Undated applications remain. Check the counts before confirming. Import replaces the signed-in account's entire plan across devices. Version 1 backups include custom tasks and their completion state. They do not change which account gets the original roadmap. Each day accepts up to 100 tasks with unique UUIDs, titles of 1–200 characters and durations of 1–1440 whole minutes. A save request can be at most 4 MiB.
+- **Storage meter**: Measures the serialized save payload against the **4.00 MiB** save limit, showing Day, Task, Job and Trash counts with amber warnings at 70% and red alerts at 85%.
+- **Preview-before-restore**: Backup import lives exclusively inside **Settings** (never directly on the main dashboard header). Selecting a `.json` or `.lifeos` file validates it locally and displays a side-by-side comparison of Current vs Backup counts without writing to the server until you explicitly confirm. Restores are blocked if your plan changes, has unsaved edits, or is in conflict.
+- **Plain JSON & encrypted `.lifeos` backups**: Download a plain JSON copy anytime via **Export** or **Settings**, or create a device-encrypted `.lifeos` archive in **Settings** using Web Crypto **AES-256-GCM** with **PBKDF2-SHA256 (600,000 iterations)** and a passphrase of at least 12 characters. Passphrases are never stored or sent to the server; if forgotten, the `.lifeos` file cannot be recovered. Downloaded backup files do not expire automatically—delete old local copies when no longer needed.
+- **Cleanup safety**: Any backup containing `cleanup: "auto"` is downgraded to reminders (`"ask"`) on restore so restored tasks are never silently removed.
+- **Device-only reminders**: Daily check-in reminders and optional browser notification opt-in are stored in `localStorage` on the current device only and never synced to the cloud.
+- **Focus, Weekly review & Google connections**: Use **Plan my day** on the Daily plan to prioritize tasks, review planned vs completed time and rollover counts in **Weekly plan**, and optionally inspect read-only Google Calendar/Gmail items with session-only provider tokens that are never written to PostgreSQL.
+
+The importer expects a top-level `jobs` array and a `days` object keyed by ISO date. It ignores unrelated top-level flags, supplies `Unknown` for a missing job channel and preserves all daily entries in version 1 exports. It excludes unversioned legacy days and dated applications before **21 November 2026**. Undated applications remain. Import replaces the signed-in account's entire plan across devices. Each day accepts up to 100 tasks with unique UUIDs, titles of 1–200 characters and durations of 1–1440 whole minutes. A save request can be at most 4 MiB.
 
 The app polls for changes about every ten seconds while idle. Pending edits live in memory. Wait for **Saved** before closing the tab. If another device saves first, choose **Download copy** to preserve your edits, then **Reload cloud plan** and reapply the changes you need. There is no automatic merge.
+
+## Security & architecture honesty
+
+- **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device. See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
+- **Transport security**: Production traffic relies on standard HTTPS/TLS provided by the host and browser. End-to-end hybrid ML-KEM post-quantum transport coverage across browser, CDN, application runtime and database connections has not been verified and is not claimed.
 
 ## Deploy on Vercel
 
@@ -68,4 +80,4 @@ npm run build
 npm run test:e2e
 ```
 
-The browser runner starts Next.js on port 35497 and the auth stub on 35498. Leave both ports free. Playwright uses installed Microsoft Edge by default. To use bundled Chromium, install it with `npx playwright install chromium` and set `E2E_CHANNEL` to `chromium`. The suite checks API authorization, account isolation, stale writes, mobile and desktop sync, custom tasks, job creation and the manifest. Repeat with `MULTI_USER` unset to check single-user restrictions. Verify real OAuth separately on your own configured origin.
+The browser runner starts Next.js on port 35497 and the auth stub on 35498. Leave both ports free. Playwright uses installed Microsoft Edge by default. To use bundled Chromium, install it with `npx playwright install chromium` and set `E2E_CHANNEL` to `chromium`. The suite checks API authorization, account isolation, stale writes, Settings restore preview, Focus planner dialog, mobile and desktop sync, custom tasks, job creation and the manifest. Repeat with `MULTI_USER` unset to check single-user restrictions. Verify real OAuth separately on your own configured origin.
