@@ -1,6 +1,7 @@
 // This schema is also used by the browser's backup importer. Keep it pure.
 import { z } from 'zod';
-import { channels, cutoff, stages } from '../contract';
+import { channels, cutoff, readingKinds, readingStatuses, stages } from '../contract';
+import { isSafeReadingUrl, readingLimit } from '../reading';
 
 export const maxBodyBytes = 4 * 1024 * 1024;
 const text = (limit: number) =>
@@ -44,6 +45,22 @@ const day = z.object({
   )
 );
 
+const readingItem = z.strictObject({
+  id: z.uuid(),
+  title: z.string().trim().pipe(text(200)).refine(value => value.length > 0),
+  kind: z.enum(readingKinds),
+  status: z.enum(readingStatuses),
+  author: z.string().trim().pipe(text(160)).refine(value => value.length > 0).optional(),
+  url: z.string().max(2048).refine(isSafeReadingUrl).optional(),
+  pagesDone: z.int().min(0).max(100_000).optional(),
+  totalPages: z.int().min(0).max(100_000).optional(),
+  targetDate: z.iso.date().optional(),
+  note: text(4000).optional(),
+  updatedAt: z.iso.datetime({ offset: true }).optional(),
+}).refine(item =>
+  item.pagesDone === undefined || item.totalPages === undefined || item.pagesDone <= item.totalPages
+);
+
 // Legacy backups may include unrelated flags. Only retain actual planner fields.
 export const planSchema = z.object({
   jobs: z.array(job),
@@ -54,6 +71,9 @@ export const planSchema = z.object({
     task: personalTask.refine(task => task.done && !!task.completedAt),
     removedAt: z.iso.datetime({ offset: true }),
   })).optional(),
+  readings: z.array(readingItem).max(readingLimit).refine(items =>
+    new Set(items.map(item => item.id.toLowerCase())).size === items.length
+  ).optional(),
 });
 
 export const snapshotSchema = z.strictObject({

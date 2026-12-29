@@ -13,6 +13,7 @@ export function usage(plan: Plan) {
     jobs: plan.jobs.length,
     tasks: Object.values(plan.days).reduce((n, d) => n + (d.custom?.length ?? 0), 0),
     trash: plan.trash?.length ?? 0,
+    readings: plan.readings?.length ?? 0,
   };
 }
 
