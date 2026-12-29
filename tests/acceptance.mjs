@@ -57,4 +57,26 @@ export default async function acceptance({page,browser,origin}){
  assert.equal(manifest.display,'standalone');
  assert(manifest.icons.length>0);
  console.log('PASS: mobile tasks, desktop sync, job creation, responsive layout, install manifest');
+ await page.getByText('Orbit Labs',{exact:true}).first().click();
+ await page.getByTestId('company').fill('Local draft');
+ const remote=await get();
+ remote.data.jobs=remote.data.jobs.filter(j=>j.company!=='Orbit Labs');
+ assert.equal((await api(remote)).status,200);
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await page.getByText('Application changed',{exact:true}).waitFor();
+ assert.equal(await page.getByTestId('company').inputValue(),'Local draft');
+ assert.equal(await page.getByTestId('save-job').isEnabled(),false);
+ assert.equal((await get()).data.jobs.some(j=>j.company==='Local draft'),false);
+ await desktop.route('**/api/plan',r=>r.request().method()==='PUT'?r.fulfill({status:401,json:{error:'expired'}}):r.continue());
+ await desktop.getByTestId('day-note').fill('Keep my draft');
+ const recover=desktop.getByRole('button',{name:'Download draft'});
+ await recover.waitFor();
+ const [file]=await Promise.all([desktop.waitForEvent('download'),recover.click()]);
+ const copy=JSON.parse(await (await import('node:fs/promises')).readFile(await file.path(),'utf8'));
+ assert(Object.values(copy.days).some(d=>d.memo==='Keep my draft'));
+ let warned=false;
+ desktop.once('dialog',async d=>{warned=/discard/i.test(d.message());await d.dismiss()});
+ await desktop.getByRole('button',{name:'Sign out',exact:true}).click();
+ assert(warned && await recover.isVisible());
+ console.log('PASS: remote deletion preserves form, expired save supports draft export and canceling sign-out');
 }
