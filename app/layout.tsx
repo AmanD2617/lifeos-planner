@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { PwaBootstrap } from "@/components/InstallApp";
-import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
+
+const THEME_INIT_SCRIPT = `(()=>{try{var v=localStorage.getItem('lifeos-theme');var r=document.documentElement;if(v==='light'||v==='dark'){r.dataset.theme=v;}else{r.removeAttribute('data-theme');}}catch{}})();`;
 
 export const metadata: Metadata = {
   title: "LifeOS",
