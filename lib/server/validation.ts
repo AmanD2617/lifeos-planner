@@ -51,7 +51,7 @@ const readingItem = z.strictObject({
   kind: z.enum(readingKinds),
   status: z.enum(readingStatuses),
   author: z.string().trim().pipe(text(160)).refine(value => value.length > 0).optional(),
-  url: z.string().max(2048).refine(isSafeReadingUrl).optional(),
+  url: z.string().refine(s => !/[\u0000-\u001F\u007F]/.test(s)).trim().max(2048).refine(isSafeReadingUrl).optional(),
   pagesDone: z.int().min(0).max(100_000).optional(),
   totalPages: z.int().min(0).max(100_000).optional(),
   targetDate: z.iso.date().optional(),
