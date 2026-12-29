@@ -24,10 +24,11 @@ function supabase() {
   });
 }
 
-function Entry({ message, action, label }: {
+function Entry({ message, action, label, recover }: {
   message?: string;
   action?: () => void;
   label?: string;
+  recover?: () => void;
 }) {
   return (
     <main className="grid min-h-dvh place-items-center bg-[#f5f7f4] p-4 sm:p-10">
@@ -45,10 +46,16 @@ function Entry({ message, action, label }: {
           <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-teal-800 uppercase">
             <LockKeyhole size={15} aria-hidden /> Private workspace
           </div>
-          <h2 className="text-3xl font-bold tracking-tight">Welcome back</h2>
+          <h2 className="text-3xl font-bold tracking-tight">{recover ? "Save your draft" : "Welcome back"}</h2>
           <p className="text-sm leading-relaxed text-slate-600">
-            Plan your week, track practice and follow up on applications across your devices.
+            {recover
+              ? "Your session expired before your edits were saved. Download a private copy of your plan before signing out. You can import it after signing in again."
+              : "Plan your week, track practice and follow up on applications across your devices."}
           </p>
+          {recover && <button type="button" onClick={recover}
+            className="min-h-12 cursor-pointer rounded-xl bg-[#f5ca76] px-3 text-sm font-semibold text-[#133c37] hover:bg-amber-200">
+            Download draft
+          </button>}
           {action && <button
             type="button"
             onClick={action}
@@ -73,7 +80,8 @@ function Workspace({ session }: { session: Session }) {
     const controller = new AbortController();
     const request = planRequest(async () => {
       const { data } = await supabase().auth.getSession();
-      if (!data.session || data.session.user.id !== id) throw new ApiError(401);
+      if (!data.session) throw new ApiError(401);
+      if (data.session.user.id !== id) throw new ApiError(403);
       return data.session.access_token;
     }, controller.signal);
     const sync: PlanSync = new PlanSync(request, view => setState({ view, sync }), setDenied);
@@ -96,7 +104,7 @@ function Workspace({ session }: { session: Session }) {
   }, [id]);
 
   async function signOut() {
-    if (state?.sync.unsaved && !denied && !window.confirm("Discard unsaved edits and sign out?")) return;
+    if (state?.sync.unsaved && !window.confirm("Discard unsaved edits and sign out?")) return;
     try {
       const result = await supabase().auth.signOut({ scope: "local" });
       if (result.error) throw result.error;
@@ -106,6 +114,11 @@ function Workspace({ session }: { session: Session }) {
   }
 
   if (denied) {
+    const draft = denied === 401 && state?.sync.unsaved ? state.view.data : undefined;
+    if (draft) {
+      return <Entry action={signOut} label="Sign out" recover={() => downloadBackup(draft)}
+        message={error || "Importing a backup replaces your cloud plan. Review any changes from other devices first."} />;
+    }
     return <Entry action={signOut} label="Sign out" message={error || (denied === 403
       ? "This workspace is restricted to its owner."
       : "Your session expired. Sign out and reconnect.")} />;
