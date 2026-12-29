@@ -15,6 +15,7 @@ export function readBackup(text: string): Plan {
   return planSchema.parse({
     ...(raw.trash !== undefined ? { trash: raw.trash } : {}),
     ...(raw.cleanup !== undefined ? { cleanup: raw.cleanup === "auto" ? "ask" : raw.cleanup } : {}),
+    ...(raw.readings !== undefined ? { readings: raw.readings } : {}),
     jobs: jobs
       .filter(job => !job.applied || job.applied >= cutoff)
       .map(job => ({ channel: "Unknown", ...job })),
