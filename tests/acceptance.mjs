@@ -9,7 +9,7 @@ export default async function acceptance({page,browser,origin}){
  const get=async()=>{const r=await api();assert.equal(r.status,200);return r.json()};
  assert.equal((await request('')).status,401);
  assert.equal((await request('invalid')).status,401);
- assert.equal((await request('other-session')).status,403);
+ if(process.env.MULTI_USER!=='true') assert.equal((await request('other-session')).status,403);
  assert.equal((await request('valid-session',{revision:0,data:empty},'https://external.example')).status,403);
  const original=await get();
  assert.equal((await api({revision:original.revision,data:{jobs:[{}],days:{}}})).status,400);
@@ -34,7 +34,34 @@ export default async function acceptance({page,browser,origin}){
   for(let i=0;i<80;i++){if(predicate((await get()).data))return;await new Promise(done=>setTimeout(done,100))}
   throw Error('Expected change did not reach database');
  };
+ if(process.env.MULTI_USER==='true'){
+  const other=async body=>request('other-session',body);
+  const mine=await get();
+  const theirs=await (await other()).json();
+  assert.equal(mine.legacy,true);
+  assert.equal(theirs.legacy,false);
+  assert.deepEqual(theirs.data.jobs,[]);
+  const different={jobs:[],days:{'2027-01-03':{memo:'Second account only'}}};
+  assert.equal((await other({revision:theirs.revision,data:different})).status,200);
+  assert.deepEqual((await (await other()).json()).data,different);
+  assert.deepEqual(await get(),mine);
+  assert.equal((await api({revision:mine.revision,data:{...empty,days:{'2027-01-01':{custom:[{id:'bad',title:'',done:0,minutes:-1}]}}}})).status,400);
+  console.log('PASS: independent Google accounts and invalid task rejection');
+ }
  await signIn(page);
+ await page.getByTestId('add-task').first().click();
+ await page.getByTestId('task-title').fill('Review project notes');
+ await page.getByTestId('save-task').click();
+ const items=d=>Object.values(d.days).flatMap(day=>day.custom??[]);
+ await waitForPlan(d=>items(d).some(t=>t.title==='Review project notes'));
+ await page.getByTestId('custom-toggle').first().click();
+ await waitForPlan(d=>items(d).some(t=>t.done));
+ await page.getByRole('navigation').getByRole('button',{name:'Weekly plan'}).click();
+ await page.getByTestId('add-task').first().waitFor();
+ await page.getByText('Review project notes',{exact:true}).first().waitFor();
+ await page.getByRole('navigation').getByRole('button',{name:'Daily plan'}).click();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ console.log('PASS: mobile task creation and completion reflected in weekly view');
  const shot=async(p,name)=>{if(process.env.CHECK_DIR)await p.screenshot({path:join(process.env.CHECK_DIR,name+'.png')})};
  await shot(page,'mobile');
  await page.getByTestId('task-toggle').first().click();
