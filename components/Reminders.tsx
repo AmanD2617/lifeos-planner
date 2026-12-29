@@ -156,29 +156,29 @@ export function Reminders({ accountKey }: { accountKey?: string } = {}) {
   return (
     <section className="space-y-3">
       <div>
-        <h3 className="text-sm font-bold text-[#14332f]">Daily reminders</h3>
+        <h3 className="text-sm font-bold text-[var(--text-primary)]">Daily reminders</h3>
         <p className="sub mt-0.5">
           Gentle check-in nudges when you have unfinished tasks or due follow-ups. Preferences stay on this device only.
         </p>
       </div>
-      <div className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] p-3.5 space-y-3">
-        <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <span className="text-sm font-medium text-[#16332f]">Enable daily reminder</span>
+      <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3.5">
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <span className="text-sm font-medium text-[var(--text-primary)]">Enable daily reminder</span>
           <input
             type="checkbox"
-            className="size-4 accent-[#115c52] cursor-pointer"
+            className="size-4 cursor-pointer accent-[var(--accent)]"
             checked={prefs.enabled}
             onChange={e => update({ ...prefs, enabled: e.target.checked })}
           />
         </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="reminder-time" className="text-xs font-semibold text-[#475b56]">
+          <label htmlFor="reminder-time" className="text-xs font-semibold text-[var(--text-secondary)]">
             Remind after
           </label>
           <input
             id="reminder-time"
             type="time"
-            className="field w-auto! min-h-9! py-1.5! px-2.5! tabular-nums"
+            className="field min-h-9! w-auto! px-2.5! py-1.5! tabular-nums"
             disabled={!prefs.enabled}
             value={prefs.time}
             onChange={e => {
@@ -186,31 +186,31 @@ export function Reminders({ accountKey }: { accountKey?: string } = {}) {
             }}
           />
         </div>
-        <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <span className="text-xs font-medium text-[#3b504b]">Include due job follow-ups</span>
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">Include due job follow-ups</span>
           <input
             type="checkbox"
-            className="size-4 accent-[#115c52] cursor-pointer"
+            className="size-4 cursor-pointer accent-[var(--accent)]"
             disabled={!prefs.enabled}
             checked={prefs.followUps}
             onChange={e => update({ ...prefs, followUps: e.target.checked })}
           />
         </label>
-        <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <span className="text-xs font-medium text-[#3b504b]">
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
             Browser notifications
-            {permission === 'denied' && <span className="text-[#9f3f2d]"> (blocked)</span>}
-            {permission === 'unsupported' && <span className="text-[#697974]"> (unavailable)</span>}
+            {permission === 'denied' && <span className="text-[var(--danger-text)]"> (blocked)</span>}
+            {permission === 'unsupported' && <span className="text-[var(--text-muted)]"> (unavailable)</span>}
           </span>
           <input
             type="checkbox"
-            className="size-4 accent-[#115c52] cursor-pointer"
+            className="size-4 cursor-pointer accent-[var(--accent)]"
             disabled={!prefs.enabled || !supported}
             checked={prefs.notifications && permission === 'granted'}
             onChange={e => void toggleNotifications(e.target.checked)}
           />
         </label>
-        {notice && <p className="text-xs text-[#8f4c19]" role="status">{notice}</p>}
+        {notice && <p className="text-xs text-[var(--warning-text)]" role="status">{notice}</p>}
       </div>
     </section>
   );
@@ -273,9 +273,9 @@ export function ReminderBanner({
   return (
     <div
       role="status"
-      className="mb-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#e7d4a7] bg-[#fcf6e8] px-4 py-3 text-sm text-[#6a4612]"
+      className="mb-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-[var(--warning-border)] bg-[var(--warning-bg)] px-4 py-3 text-sm text-[var(--warning-text)]"
     >
-      <Bell size={16} className="shrink-0 text-[#9c6918]" aria-hidden />
+      <Bell size={16} className="shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 font-medium">Daily check-in: {summary}</span>
       <div className="flex flex-wrap items-center gap-2">
         {showDailyAction && pendingTasks > 0 && (
@@ -291,7 +291,7 @@ export function ReminderBanner({
         <Button
           size="icon"
           variant="ghost"
-          className="size-8 text-[#6a4612]"
+          className="size-8 text-[var(--warning-text)]"
           aria-label="Dismiss reminder for today"
           onClick={() => writeStorage(dismissedKey, today)}
         >

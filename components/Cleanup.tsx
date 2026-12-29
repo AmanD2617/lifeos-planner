@@ -33,7 +33,7 @@ export function CleanupNotice({plan,change,open,enabled=true}:Props&{open:()=>vo
   const taskLabel=count===1?'1 completed task':count+' completed tasks';
   const expiredLabel=expiredCount===1?'1 item in Trash has expired and will be cleared on next cleanup.':expiredCount+' items in Trash have expired and will be cleared on next cleanup.';
   const expiringLabel=expiringCount===1?'1 item in Trash expires within 7 days.':expiringCount+' items in Trash expire within 7 days.';
-  return <button type="button" onClick={open} className="my-2 block w-full rounded-xl border border-amber-300/80 bg-amber-50/90 p-3 text-left text-sm text-amber-950">
+  return <button type="button" onClick={open} className="my-2 block w-full rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-left text-sm text-[var(--warning-text)] transition-colors hover:brightness-[0.98]">
     {!!count&&(auto?taskLabel+' due for Trash within 7 days. ':taskLabel+' ready for review. ')}
     {!!expiredCount&&expiredLabel+' '}
     {!!expiringCount&&expiringLabel+' '}
@@ -49,8 +49,8 @@ export function Cleanup({plan,change}:Props){
   const picked=rows.filter(({task})=>selected.includes(task));
   const auto=plan.cleanup==='auto';
   const upcoming=auto?candidates(plan,now,7*dayMs):[];
-  return <section className="grid gap-3 text-sm">
-    <label className="font-semibold">Completed task cleanup
+  return <section className="grid gap-3 text-sm text-[var(--text-primary)]">
+    <label className="font-semibold text-[var(--text-primary)]">Completed task cleanup
       <select className="field" value={plan.cleanup??'keep'} onChange={event=>{
         const cleanup=event.target.value as Plan['cleanup'];
         if(cleanup==='auto'&&!window.confirm('Move unpinned tasks to Trash after 30 days of completion? Already eligible tasks move when you return to the dashboard. Trash expires after another 30 days.'))return;
@@ -62,12 +62,12 @@ export function Cleanup({plan,change}:Props){
         <option value="auto">Automatically move to Trash after 30 days</option>
       </select>
     </label>
-    <p>Only completed, unpinned tasks with a known completion time qualify. Trash expires after 30 days. Daily totals stay intact. Cleanup runs while LifeOS is open.</p>
-    <p className="text-[#4a615b]">Exported backup files (.json and .lifeos) do not expire automatically and should be deleted manually when no longer needed.</p>
-    {auto&&!!upcoming.length&&<div className="max-h-40 overflow-auto">
-      <strong>Due now or within a week</strong>
-      {upcoming.map(({date,task})=><div key={date+task.id} className="flex items-center gap-2 py-1">
-        <span className="min-w-0 flex-1 break-words">{date} · {task.title}</span>
+    <p className="text-[var(--text-secondary)]">Only completed, unpinned tasks with a known completion time qualify. Trash expires after 30 days. Daily totals stay intact. Cleanup runs while LifeOS is open.</p>
+    <p className="text-[var(--text-muted)]">Exported backup files (.json and .lifeos) do not expire automatically and should be deleted manually when no longer needed.</p>
+    {auto&&!!upcoming.length&&<div className="max-h-40 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
+      <strong className="text-[var(--text-primary)]">Due now or within a week</strong>
+      {upcoming.map(({date,task})=><div key={date+task.id} className="flex items-center gap-2 py-1.5">
+        <span className="min-w-0 flex-1 break-words text-[var(--text-secondary)]"><span className="tabular-nums">{date}</span> · {task.title}</span>
         <Button type="button" size="small" variant="outline" onClick={()=>{
           const day=plan.days[date];
           change({...plan,days:{...plan.days,[date]:{...day,custom:day.custom?.map(t=>t===task?{...t,pinned:true}:t)}}});
@@ -75,11 +75,11 @@ export function Cleanup({plan,change}:Props){
       </div>)}
     </div>}
     {!auto&&!!rows.length&&<>
-      <div className="max-h-40 overflow-auto">
-        {rows.map(({date,task})=><label key={date+task.id} className="flex items-center gap-2 py-1">
-          <input type="checkbox" checked={selected.includes(task)}
+      <div className="max-h-40 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3">
+        {rows.map(({date,task})=><label key={date+task.id} className="flex cursor-pointer items-center gap-2 py-1.5 text-[var(--text-primary)]">
+          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={selected.includes(task)}
             onChange={e=>setSelected(e.target.checked?[...selected,task]:selected.filter(t=>t!==task))}/>
-          <span className="min-w-0 break-words">{date} · {task.title}</span>
+          <span className="min-w-0 break-words"><span className="tabular-nums">{date}</span> · {task.title}</span>
         </label>)}
       </div>
       <Button type="button" size="small" variant="outline" disabled={!picked.length} onClick={()=>{
@@ -88,20 +88,20 @@ export function Cleanup({plan,change}:Props){
         const time=Date.now();
         setNow(time);
         change(moveToTrash(plan,picked,time));setSelected([]);
-      }}>Move selected to Trash ({picked.length})</Button>
+      }}>Move selected to Trash (<span className="tabular-nums">{picked.length}</span>)</Button>
     </>}
-    <details>
-      <summary className="cursor-pointer font-semibold">Trash ({plan.trash?.length??0})</summary>
-      <p className="my-1">Restored tasks are pinned to prevent repeat cleanup.</p>
-      <div className="max-h-48 overflow-auto">
+    <details className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2.5">
+      <summary className="cursor-pointer font-semibold text-[var(--text-primary)] select-none">Trash (<span className="tabular-nums">{plan.trash?.length??0}</span>)</summary>
+      <p className="my-1.5 text-xs text-[var(--text-secondary)]">Restored tasks are pinned to prevent repeat cleanup.</p>
+      <div className="max-h-48 overflow-auto divide-y divide-[var(--border-subtle)]">
         {plan.trash?.map(item=>{
           const expiresAt=Date.parse(item.removedAt)+retention;
           const expired=expiresAt<=now;
           const expiringSoon=!expired&&expiresAt<=now+7*dayMs;
           const expiryDate=new Date(expiresAt).toLocaleDateString();
-          return <div key={item.date+':'+item.task.id+':'+item.removedAt} className="flex items-center gap-2 py-1">
-            <span className="min-w-0 flex-1 break-words">{item.task.title}
-              <small className={expired||expiringSoon?'block font-medium text-amber-800':'block text-[#60736e]'}>
+          return <div key={item.date+':'+item.task.id+':'+item.removedAt} className="flex items-center gap-2 py-2">
+            <span className="min-w-0 flex-1 break-words text-[var(--text-primary)]">{item.task.title}
+              <small className={expired||expiringSoon?'block font-medium text-[var(--warning-text)] tabular-nums':'block text-[var(--text-muted)] tabular-nums'}>
                 {expired?'Expired — will be cleared on next cleanup':expiringSoon?'Expires soon · '+expiryDate:'Expires '+expiryDate}
               </small>
             </span>
@@ -115,7 +115,7 @@ export function Cleanup({plan,change}:Props){
           </div>;
         })}
       </div>
-      <span role="status">{message}</span>
+      {message && <span role="status" className="mt-2 block text-xs font-medium text-[var(--success-text)]">{message}</span>}
     </details>
   </section>;
 }

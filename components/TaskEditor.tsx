@@ -21,16 +21,16 @@ export function AddTask({edit,date}:{edit:TaskActions['edit'];date:string}) {
 export function TaskRows({date,items,actions}:{date:string;items?:PersonalTask[];actions:TaskActions}) {
   return items?.map(task=><div key={task.id} className="flex items-center gap-2">
     <label className="task min-w-0 flex-1">
-      <input type="checkbox" data-testid="custom-toggle" checked={task.done} onChange={()=>actions.toggle(date,task)}/>
-      <span className="flex-1 min-w-0">
+      <input type="checkbox" className="accent-[var(--accent)]" data-testid="custom-toggle" checked={task.done} onChange={()=>actions.toggle(date,task)}/>
+      <span className="min-w-0 flex-1">
         <strong className="block [overflow-wrap:anywhere]">{task.title}</strong>
         {(task.pinned||task.priority===1||task.deadline)&&<span className="mt-1 flex flex-wrap gap-1.5">
-          {task.pinned&&<span className="inline-flex items-center rounded-full border border-[#d6e2dc] bg-[#f4f7f5] px-2 py-0.5 text-[11px] font-medium leading-tight text-[#3d5a53]">Pinned</span>}
-          {task.priority===1&&<span className="inline-flex items-center rounded-full border border-amber-300/80 bg-amber-50/90 px-2 py-0.5 text-[11px] font-medium leading-tight text-amber-900">High priority</span>}
-          {task.deadline&&<span className="inline-flex items-center rounded-full border border-[#dfe7e1] bg-[#f8faf8] px-2 py-0.5 text-[11px] font-medium leading-tight text-[#526963] tabular-nums">Due {task.deadline}</span>}
+          {task.pinned&&<span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium leading-tight text-[var(--text-secondary)]">Pinned</span>}
+          {task.priority===1&&<span className="inline-flex items-center rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-[11px] font-medium leading-tight text-[var(--warning-text)]">High priority</span>}
+          {task.deadline&&<span className="inline-flex items-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium leading-tight text-[var(--text-secondary)] tabular-nums">Due {task.deadline}</span>}
         </span>}
       </span>
-      <span className="text-xs text-[#60736e] tabular-nums">{task.minutes}m</span>
+      <span className="text-xs text-[var(--text-muted)] tabular-nums">{task.minutes}m</span>
     </label>
     <Button size="icon" variant="ghost" data-testid="edit-task" aria-label={'Edit '+task.title}
       onClick={()=>actions.edit({date,original:task})}><Pencil size={16}/></Button>
@@ -74,14 +74,14 @@ export function TaskEditor({selection,plan,save,close}:EditorProps) {
   }
 
   if(mode==='delete'&&!blocked&&initial)return <Modal title="Delete task?" close={()=>setMode('edit')}>
-    <p className="[overflow-wrap:anywhere]">Remove “{initial.title}” from {formatDate(selection.date,{dateStyle:'long'})}?</p>
+    <p className="text-[var(--text-secondary)] [overflow-wrap:anywhere]">Remove “{initial.title}” from {formatDate(selection.date,{dateStyle:'long'})}?</p>
     <div className="mt-5 flex justify-end gap-2">
       <Button variant="outline" onClick={()=>setMode('edit')}>Keep task</Button>
       <Button variant="danger" data-testid="confirm-delete-task" onClick={()=>commit(null,selection.date)}>Delete task</Button>
     </div>
   </Modal>;
   return <Modal title={blocked?'Task changed':initial?'Edit task':'Add task'} close={dismiss}>
-    {blocked&&<p role="alert" className="mb-4 text-sm text-amber-900">This task changed on another device. Copy your draft before closing, then reopen the latest version.</p>}
+    {blocked&&<p role="alert" className="mb-4 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-sm text-[var(--warning-text)]">This task changed on another device. Copy your draft before closing, then reopen the latest version.</p>}
     <form className="grid gap-4" onSubmit={e=>{
       e.preventDefault();
       if(valid){
@@ -99,29 +99,29 @@ export function TaskEditor({selection,plan,save,close}:EditorProps) {
         commit(next,date);
       }
     }}>
-      <label>Task title<input data-testid="task-title" className="field" readOnly={blocked} required maxLength={200}
+      <label className="text-[var(--text-primary)]">Task title<input data-testid="task-title" className="field" readOnly={blocked} required maxLength={200}
         placeholder="What do you want to do?" value={title} onChange={e=>setTitle(e.target.value)}/></label>
-      <div className="grid sm:grid-cols-2 gap-4">
-        <label>Date<input type="date" data-testid="task-date" min="1000-01-08" max="9999-12-24" required readOnly={blocked}
-          className="field" value={date} onChange={e=>setDate(e.target.value)}/></label>
-        <label>Minutes<input type="number" data-testid="task-minutes" required min={1} max={1440} step={1} readOnly={blocked}
-          className="field" value={duration} onChange={e=>setDuration(e.target.value)}/></label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-[var(--text-primary)]">Date<input type="date" data-testid="task-date" min="1000-01-08" max="9999-12-24" required readOnly={blocked}
+          className="field tabular-nums" value={date} onChange={e=>setDate(e.target.value)}/></label>
+        <label className="text-[var(--text-primary)]">Minutes<input type="number" data-testid="task-minutes" required min={1} max={1440} step={1} readOnly={blocked}
+          className="field tabular-nums" value={duration} onChange={e=>setDuration(e.target.value)}/></label>
       </div>
-      <div className="grid sm:grid-cols-2 gap-4">
-        <label>Priority<select disabled={blocked} className="field" value={priority} onChange={e=>setPriority(Number(e.target.value))}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-[var(--text-primary)]">Priority<select disabled={blocked} className="field" value={priority} onChange={e=>setPriority(Number(e.target.value))}>
           <option value={1}>High</option><option value={2}>Normal</option><option value={3}>Low</option>
         </select></label>
-        <label>Deadline (optional)<input type="date" max="9999-12-31" readOnly={blocked} className="field"
+        <label className="text-[var(--text-primary)]">Deadline (optional)<input type="date" max="9999-12-31" readOnly={blocked} className="field tabular-nums"
           value={deadline} onChange={e=>setDeadline(e.target.value)}/></label>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" disabled={blocked} checked={pinned} onChange={e=>setPinned(e.target.checked)}/>
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
+        <input type="checkbox" className="size-4 accent-[var(--accent)]" disabled={blocked} checked={pinned} onChange={e=>setPinned(e.target.checked)}/>
         Pin task and exclude from cleanup
       </label>
-      {full&&<p role="alert">That day already has {dailyLimit} personal tasks. Choose another date.</p>}
-      {duplicate&&<p role="alert">This task already exists on that date.</p>}
-      <div className="flex flex-wrap gap-2 justify-end">
-        {initial&&<Button type="button" data-testid="delete-task" disabled={blocked} variant="ghost" className="mr-auto text-[#a43429] px-2"
+      {full&&<p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-text)]">That day already has {dailyLimit} personal tasks. Choose another date.</p>}
+      {duplicate&&<p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-text)]">This task already exists on that date.</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {initial&&<Button type="button" data-testid="delete-task" disabled={blocked} variant="ghost" className="mr-auto px-2 text-[var(--danger-text)]"
           onClick={()=>setMode('delete')}><Trash2 size={16}/>Delete</Button>}
         <Button type="button" variant="outline" onClick={dismiss}>Cancel</Button>
         <Button data-testid="save-task" type="submit" disabled={!valid}>Save task</Button>
