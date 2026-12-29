@@ -58,7 +58,7 @@ type RankingRequest = {
 
 export async function rankSelected({provider, model, key, goal, selected, signal}: RankingRequest,
   send: typeof fetch = fetch): Promise<string[] | null> {
-  if (!Object.hasOwn(providers, provider) || !model.trim() || !key.trim() || selected.length < 2 ||
+  if (!Object.hasOwn(providers, provider) || !model.trim() || !key.trim() || !goal.trim() || selected.length < 2 ||
     selected.some(t => t.done || t.pinned) || signal.aborted) return null;
   const tasks = selected.map(({title,minutes}, index) => ({index,title,minutes}));
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
