@@ -23,18 +23,24 @@ const personalTask = z.strictObject({
   title: z.string().trim().pipe(text(200)).refine(value => value.length > 0),
   minutes: z.int().min(1).max(1440),
   done: z.boolean(),
-});
+  completedAt: z.iso.datetime({ offset: true }).optional(),
+  priority: z.int().min(1).max(3).optional(),
+  deadline: z.iso.date().optional(),
+  pinned: z.boolean().optional(),
+}).refine(task => task.done || task.completedAt === undefined);
 
 const day = z.object({
   custom: z.array(personalTask).max(100).refine(tasks =>
     new Set(tasks.map(task => task.id.toLowerCase())).size === tasks.length
   ).optional(),
+  archivedDone: z.int().min(0).max(1_000_000).optional(),
+  archivedMinutes: z.int().min(0).max(1_440_000_000).optional(),
   memo: text(16_000).optional(),
   mode: z.enum(['Regular', 'Light']).optional(),
   pages: text(256).optional(),
 }).catchall(z.boolean()).refine(value =>
   Object.keys(value).every(key =>
-    ['memo', 'mode', 'pages', 'custom'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
+    ['memo', 'mode', 'pages', 'custom', 'archivedDone', 'archivedMinutes'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
   )
 );
 
@@ -42,6 +48,12 @@ const day = z.object({
 export const planSchema = z.object({
   jobs: z.array(job),
   days: z.record(z.iso.date(), day),
+  cleanup: z.enum(['keep','ask','auto']).optional(),
+  trash: z.array(z.strictObject({
+    date: z.iso.date(),
+    task: personalTask.refine(task => task.done && !!task.completedAt),
+    removedAt: z.iso.datetime({ offset: true }),
+  })).optional(),
 });
 
 export const snapshotSchema = z.strictObject({

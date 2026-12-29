@@ -118,14 +118,15 @@ export function tasks(key:string, mode:Day['mode']='Regular') {
 export function progress(key:string,day:Day={},legacy=true) {
   const list=legacy?tasks(key,day.mode):[];
   const personal=day.custom??[];
-  const total=list.length+personal.length;
-  const done=list.filter(item=>day[item.id]).length+personal.filter(item=>item.done).length;
+  const archived=day.archivedDone??0;
+  const total=list.length+personal.length+archived;
+  const done=list.filter(item=>day[item.id]).length+personal.filter(item=>item.done).length+archived;
   return {done,total,percent:total?Math.round(100*done/total):0};
 }
 
 export function plannedMinutes(key:string,day:Day={},legacy=true) {
   const preset=legacy?tasks(key,day.mode):[];
-  return [...preset,...(day.custom??[])].reduce((n,t)=>n+t.minutes,0);
+  return [...preset,...(day.custom??[])].reduce((n,t)=>n+t.minutes,day.archivedMinutes??0);
 }
 
 export type TaskSelection={date:string;original?:PersonalTask};
@@ -134,7 +135,9 @@ export const dailyLimit=100;
 export function taskChanged(plan:Plan,{date,original}:TaskSelection) {
   if(!original)return false;
   const current=plan.days[date]?.custom?.find(task=>task.id===original.id);
-  return !current || current.title!==original.title || current.minutes!==original.minutes || current.done!==original.done;
+  return !current || current.title!==original.title || current.minutes!==original.minutes || current.done!==original.done
+    || current.completedAt!==original.completedAt || current.priority!==original.priority
+    || current.deadline!==original.deadline || current.pinned!==original.pinned;
 }
 
 // Rebase a single edit on the latest plan, including updates to other tasks and notes.
