@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { bearerToken, ownerIdFor, sameOrigin } from '@/lib/server/access';
+import { bearerToken, plannerAccount, sameOrigin } from '@/lib/server/access';
 import { parseWrite } from '@/lib/server/body';
 import { readPlan, writePlan } from '@/lib/server/planner';
 
@@ -36,9 +36,10 @@ async function handle(request: Request, write: boolean) {
       }
       return reply({ error: 'Invalid session' }, 401);
     }
-    const ownerId = ownerIdFor(data.user, owner);
-    if (!ownerId) return reply({ error: 'Access denied' }, 403);
-    if (!write) return reply(await readPlan(ownerId));
+    const account = plannerAccount(data.user, owner, process.env.MULTI_USER);
+    if (!account) return reply({ error: 'Access denied' }, 403);
+    const { ownerId, legacy } = account;
+    if (!write) return reply({ ...await readPlan(ownerId), legacy });
 
     const parsed = await parseWrite(request);
     if (parsed.error) return reply({ error: 'Invalid plan request' }, parsed.error);
