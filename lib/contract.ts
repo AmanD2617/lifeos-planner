@@ -1,11 +1,12 @@
 export const stages = ['Applied','Processing','Assessment','Interview','Offer','Closed','Verify'] as const;
 export const channels = ['On-campus','Off-campus','Unknown'] as const;
 export type Job = {company:string; role:string; stage:typeof stages[number]; channel:typeof channels[number]; applied:string; next:string; note:string};
-export type Day = {memo?:string;mode?:'Regular'|'Light';pages?:string; [task:number]:boolean};
+export type PersonalTask = {id:string;title:string;minutes:number;done:boolean};
+export type Day = {custom?:PersonalTask[];memo?:string;mode?:'Regular'|'Light';pages?:string; [task:number]:boolean};
 export type Plan = {jobs:Job[];days:Record<string,Day>};
 export type Snapshot = {revision:number;data:Plan};
 export type DashboardProps = {
- plan:Plan; change:(next:Plan)=>void; status:string; signOut:()=>void;
+ legacy:boolean; plan:Plan; change:(next:Plan)=>void; status:string; signOut:()=>void;
  download:()=>void; restore:(file:File)=>Promise<void>; email:string;
 };
 export const cutoff='2026-11-21';
