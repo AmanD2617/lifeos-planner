@@ -1,0 +1,219 @@
+import { z } from "zod";
+import { cutoff, endpoint, type Plan, type Snapshot } from "./contract";
+import { maxBodyBytes, planSchema } from "./server/validation";
+
+
+const date = z.iso.date();
+const legacy = z.object({
+  jobs: z.array(z.looseObject({ applied: z.union([date, z.literal("")]) })),
+  days: z.record(date, z.unknown()),
+});
+
+export function readBackup(text: string): Plan {
+  const { jobs, days } = legacy.parse(JSON.parse(text));
+  return planSchema.parse({
+    jobs: jobs
+      .filter(job => !job.applied || job.applied >= cutoff)
+      .map(job => ({ channel: "Unknown", ...job })),
+    days: Object.fromEntries(Object.entries(days).filter(([day]) => day >= cutoff)),
+  });
+}
+
+export function downloadBackup(plan: Plan) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(plan)], {
+    type: "application/json",
+  }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `lifeos-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number) {
+    super("Plan request failed");
+  }
+}
+
+type RequestPlan = (write?: Snapshot) => Promise<Snapshot>;
+
+export function planRequest(token: () => Promise<string>, signal: AbortSignal): RequestPlan {
+  return async write => {
+    const body = write && JSON.stringify(write);
+    if (body && new Blob([body]).size > maxBodyBytes) throw new ApiError(413);
+    const response = await fetch(endpoint, {
+      method: write ? "PUT" : "GET",
+      cache: "no-store",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+      headers: {
+        Authorization: `Bearer ${await token()}`,
+        "Content-Type": "application/json",
+      },
+      body,
+    });
+    if (!response.ok) throw new ApiError(response.status);
+    const result = await response.json();
+    const revision = z.number().int().nonnegative().parse(result.revision);
+    return { revision, data: write ? write.data : planSchema.parse(result.data) };
+  };
+}
+
+export type View = {
+  data?: Plan;
+  status: string;
+  conflict?: boolean;
+  importing?: boolean;
+};
+
+const saved = "Saved";
+const pending = "Saving…";
+
+// One request at a time. A write acknowledges only the immutable plan it sent.
+// A newer edit made while the request was in flight stays queued.
+export class PlanSync {
+  private base?: Snapshot;
+  private draft?: Plan;
+  private busy = false;
+  private stopped = false;
+  private conflict = false;
+  private timer?: ReturnType<typeof setTimeout>;
+
+  constructor(
+    private request: RequestPlan,
+    private publish: (view: View) => void,
+    private denied: (status: number) => void,
+  ) {}
+
+  get unsaved() {
+    return !!this.draft;
+  }
+
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+  }
+
+  private show(status: string, importing = false) {
+    if (!this.stopped) this.publish({
+      data: this.draft ?? this.base?.data, status, importing, conflict: this.conflict,
+    });
+  }
+
+  private schedule(ms: number) {
+    clearTimeout(this.timer);
+    if (!this.stopped && !this.conflict) {
+      this.timer = setTimeout(() => void this.sync(), ms);
+    }
+  }
+
+  change = (data: Plan) => {
+    this.draft = data;
+    this.show(this.conflict ? "Unsaved changes" : pending);
+    if (!this.busy) this.schedule(350);
+  };
+
+  private handleError(error: unknown, importing: boolean) {
+    if (this.stopped) return;
+    const status = error instanceof ApiError ? error.status : 0;
+    if (status === 401 || status === 403) {
+      this.stop();
+      this.denied(status);
+    } else if (status === 409) {
+      this.conflict = true;
+      this.show("Cloud plan changed");
+    } else if (this.conflict) {
+      this.show("Reload failed. Check your connection and reload again.");
+    } else if (status === 400 || status === 413) {
+      this.show(importing ? "Backup rejected" : "Not saved. Check entry sizes.");
+      if (importing) this.schedule(10000);
+    } else {
+      this.show(importing ? "Import unconfirmed. Checking cloud…" :
+        this.unsaved ? "Unsaved. Retrying…" : "Reconnecting…");
+      this.schedule(5000);
+    }
+  }
+
+  sync = async () => {
+    if (this.stopped || this.busy || this.conflict) return;
+    clearTimeout(this.timer);
+    this.busy = true;
+    try {
+      const sent = this.draft;
+      const result = await this.request(sent && this.base
+        ? { revision: this.base.revision, data: sent }
+        : undefined);
+      if (this.stopped) return;
+      if (!sent && this.draft && this.base?.revision !== result.revision) {
+        // A poll raced a local edit. Keep both versions intact.
+        throw new ApiError(409);
+      }
+      if (sent || this.base?.revision !== result.revision) this.base = result;
+      if (this.draft === sent) this.draft = undefined;
+      this.show(this.unsaved ? pending : saved);
+      this.schedule(this.unsaved ? 0 : 10000);
+    } catch (error) {
+      this.handleError(error, false);
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  reload = async () => {
+    if (this.busy || this.stopped || !this.conflict) return;
+    this.busy = true;
+    try {
+      const old = this.draft;
+      const result = await this.request();
+      if (old !== this.draft || this.stopped) return;
+      this.base = result;
+      this.draft = undefined;
+      this.conflict = false;
+      this.show(saved);
+      this.schedule(10000);
+    } catch (error) {
+      this.handleError(error, false);
+    } finally {
+      this.busy = false;
+    }
+  };
+
+  restore = async (file: File) => {
+    if (this.stopped || !this.base || this.conflict) return;
+    if (this.busy || this.unsaved) {
+      this.show("Wait for sync, then try again.");
+      return;
+    }
+    this.busy = true;
+    clearTimeout(this.timer);
+    this.show("Checking backup…", true);
+    try {
+      let data: Plan;
+      try {
+        if (file.size > 2 * maxBodyBytes) throw new Error("Oversize");
+        data = readBackup(await file.text());
+      } catch {
+        this.show("Invalid backup. Nothing changed.");
+        this.schedule(10000);
+        return;
+      }
+      if (this.stopped) return;
+      const detail = `${data.jobs.length} jobs and ${Object.keys(data.days).length} days`;
+      if (this.unsaved || !window.confirm(
+        `Replace your plan on all devices with ${detail}? Records before ${cutoff} are excluded.`,
+      )) {
+        this.show(this.unsaved ? pending : saved);
+        this.schedule(this.unsaved ? 0 : 10000);
+        return;
+      }
+      this.show("Importing…", true);
+      this.base = await this.request({ revision: this.base.revision, data });
+      this.show("Backup restored");
+      this.schedule(10000);
+    } catch (error) {
+      this.handleError(error, true);
+    } finally {
+      this.busy = false;
+    }
+  };
+}
