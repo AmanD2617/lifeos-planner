@@ -73,6 +73,7 @@ function Entry({ message, action, label, recover }: {
 function Workspace({ session }: { session: Session }) {
   const id = session.user.id;
   const [state, setState] = useState<{ view: View; sync: PlanSync }>();
+  const [legacy, setLegacy] = useState(false);
   const [denied, setDenied] = useState<number>();
   const [error, setError] = useState("");
 
@@ -83,7 +84,7 @@ function Workspace({ session }: { session: Session }) {
       if (!data.session) throw new ApiError(401);
       if (data.session.user.id !== id) throw new ApiError(403);
       return data.session.access_token;
-    }, controller.signal);
+    }, controller.signal, setLegacy);
     const sync: PlanSync = new PlanSync(request, view => setState({ view, sync }), setDenied);
     const protect = (event: BeforeUnloadEvent) => {
       if (sync.unsaved) {
@@ -120,7 +121,7 @@ function Workspace({ session }: { session: Session }) {
         message={error || "Importing a backup replaces your cloud plan. Review any changes from other devices first."} />;
     }
     return <Entry action={signOut} label="Sign out" message={error || (denied === 403
-      ? "This workspace is restricted to its owner."
+      ? "This account cannot open the planner. Sign in again with a verified Google account."
       : "Your session expired. Sign out and reconnect.")} />;
   }
 
@@ -143,7 +144,7 @@ function Workspace({ session }: { session: Session }) {
       </div>
     )}
     <div inert={view.importing}>
-      <Dashboard plan={plan} change={sync.change} signOut={signOut}
+      <Dashboard legacy={legacy} plan={plan} change={sync.change} signOut={signOut}
         download={download} restore={sync.restore} email={session.user.email ?? ""}
         status={error || view.status} />
     </div>
@@ -190,5 +191,5 @@ export default function Page() {
   if (session) return <Workspace key={session.user.id} session={session} />;
   if (session === undefined) return <Entry message={message || "Checking your session…"} />;
   return <Entry action={redirecting ? undefined : signIn} label="Continue with Google"
-    message={redirecting ? "Opening Google…" : message || "Only the workspace owner can sign in."} />;
+    message={redirecting ? "Opening Google…" : message || "Sign in with Google to open your private planner."} />;
 }
