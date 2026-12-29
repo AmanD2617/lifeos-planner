@@ -1,9 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
-import { bearerToken, plannerAccount, sameOrigin } from '@/lib/server/access';
+import { bearerToken, plannerAccessDecision, sameOrigin } from '@/lib/server/access';
 import { parseWrite } from '@/lib/server/body';
 import { logPlanError, recordPlanMetrics, type PlanMethod } from '@/lib/server/metrics';
 import { readPlan, writePlan } from '@/lib/server/planner';
-import { checkRateLimit, clientIpFromRequest, type RateLimitKind } from '@/lib/server/ratelimit';
+import {
+  PREAUTH_IP_LIMIT_MULTIPLIER,
+  checkRateLimit,
+  clientIpFromRequest,
+  type RateLimitKind,
+} from '@/lib/server/ratelimit';
 
 export const runtime = 'nodejs';
 
@@ -30,16 +35,28 @@ async function handle(request: Request, write: boolean) {
       { 'Retry-After': String(Math.max(1, retryAfterSec)) },
     );
 
-  const ipDecision = await checkRateLimit({
-    kind,
-    identifier: `ip:${clientIpFromRequest(request)}`,
-  });
-  if (!ipDecision.allowed) return tooManyRequests(ipDecision.retryAfterSec);
-
+  const ip = clientIpFromRequest(request);
   const token = bearerToken(request.headers.get('authorization'));
-  if (!token) return reply({ error: 'Sign in required' }, 401);
+  if (!token) {
+    const ipDecision = await checkRateLimit({
+      kind,
+      identifier: `ip:${ip}`,
+    });
+    if (!ipDecision.allowed) return tooManyRequests(ipDecision.retryAfterSec);
+    return reply({ error: 'Sign in required' }, 401);
+  }
+
+  if (ip !== 'unknown') {
+    const preauthDecision = await checkRateLimit({
+      kind,
+      identifier: `ip-preauth:${ip}`,
+      limitMultiplier: PREAUTH_IP_LIMIT_MULTIPLIER,
+    });
+    if (!preauthDecision.allowed) return tooManyRequests(preauthDecision.retryAfterSec);
+  }
+
   if (write && !sameOrigin(request.headers.get('origin'), process.env.APP_ORIGIN)) {
-    return reply({ error: 'Origin denied' }, 403);
+    return reply({ error: 'Origin denied', code: 'origin_denied' }, 403);
   }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -58,11 +75,16 @@ async function handle(request: Request, write: boolean) {
         logPlanError({ method, stage: 'auth', status: 503, error });
         return reply({ error: 'Authentication unavailable' }, 503);
       }
+      const ipDecision = await checkRateLimit({
+        kind,
+        identifier: `ip:${ip}`,
+      });
+      if (!ipDecision.allowed) return tooManyRequests(ipDecision.retryAfterSec);
       return reply({ error: 'Invalid session' }, 401);
     }
-    const account = plannerAccount(data.user, owner, process.env.MULTI_USER, process.env.EMAIL_AUTH);
-    if (!account) return reply({ error: 'Access denied' }, 403);
-    const { ownerId, legacy } = account;
+    const decision = plannerAccessDecision(data.user, owner, process.env.MULTI_USER, process.env.EMAIL_AUTH);
+    if (!decision.ok) return reply({ error: 'Access denied', code: decision.code }, 403);
+    const { ownerId, legacy } = decision;
 
     const userDecision = await checkRateLimit({
       kind,
