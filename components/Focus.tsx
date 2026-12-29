@@ -578,6 +578,7 @@ export function AiWorkspace({
     if (!result) return;
     remember({ day: date, after: result, previous: tasks });
     change(result);
+    setRankingState(undefined);
   }
 
   function undoOrder() {

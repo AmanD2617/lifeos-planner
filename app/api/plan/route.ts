@@ -36,7 +36,7 @@ async function handle(request: Request, write: boolean) {
       }
       return reply({ error: 'Invalid session' }, 401);
     }
-    const account = plannerAccount(data.user, owner, process.env.MULTI_USER);
+    const account = plannerAccount(data.user, owner, process.env.MULTI_USER, process.env.EMAIL_AUTH);
     if (!account) return reply({ error: 'Access denied' }, 403);
     const { ownerId, legacy } = account;
     if (!write) return reply({ ...await readPlan(ownerId), legacy });

@@ -1,19 +1,20 @@
 import { z } from 'zod';
 
-const googleUser = z.object({
+const allowedUser = z.object({
   id: z.uuid(),
   aud: z.literal('authenticated'),
   role: z.literal('authenticated'),
   email: z.email(),
   email_confirmed_at: z.iso.datetime({ offset: true }),
-  app_metadata: z.object({ provider: z.literal('google') }),
+  app_metadata: z.object({ provider: z.enum(['google', 'email']) }),
   is_anonymous: z.literal(false).optional(),
 });
 
 // Accept only user data obtained from Supabase Auth's getUser(token).
-export function plannerAccount(user: unknown, ownerEmail: string, multiUser?: string) {
-  const result = googleUser.safeParse(user);
+export function plannerAccount(user: unknown, ownerEmail: string, multiUser?: string, emailAuth?: string) {
+  const result = allowedUser.safeParse(user);
   if (!result.success || !ownerEmail.trim()) return null;
+  if (result.data.app_metadata.provider === 'email' && emailAuth !== 'true') return null;
   const legacy = result.data.email.toLowerCase() === ownerEmail.trim().toLowerCase();
   if (!legacy && multiUser !== 'true') return null;
   // The configured email selects the original roadmap. It never selects a row.
