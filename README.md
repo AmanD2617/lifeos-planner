@@ -55,6 +55,84 @@ The app polls for changes about every ten seconds while idle. Pending edits live
 - **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Every API request verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider (`google`, or `email` only when `EMAIL_AUTH=true`). Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations). See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
 - **Transport security**: Production traffic relies on standard HTTPS/TLS provided by the host and browser. End-to-end hybrid ML-KEM post-quantum transport coverage across browser, CDN, application runtime and database connections has not been verified and is not claimed.
 
+## Rate limiting, firewall & monitoring
+
+### `/api/plan` rate limiting
+
+`/api/plan` applies separate fixed-window limits for read (`GET`) and write (`PUT`) requests, keyed per authenticated user or client IP fallback. Limits return HTTP `429` with `Retry-After` and `Cache-Control: private, no-store` headers.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RATE_LIMIT_MAX_READS` | `120` | Maximum `GET /api/plan` requests per window |
+| `RATE_LIMIT_MAX_WRITES` | `60` | Maximum `PUT /api/plan` requests per window |
+| `RATE_LIMIT_WINDOW_SEC` | `60` | Fixed window duration in seconds |
+| `UPSTASH_REDIS_REST_URL` | _(unset)_ | Optional Upstash Redis REST URL for shared cross-instance limiting |
+| `UPSTASH_REDIS_REST_TOKEN` | _(unset)_ | Optional Upstash Redis REST token (used only when paired with a valid HTTPS URL) |
+
+When both Upstash variables are configured, requests use the Upstash Redis REST `/pipeline` endpoint and **fail open** safely on timeouts, network errors, HTTP 5xx responses, or malformed payloads so a Redis outage does not lock out users. When unset, an in-memory per-instance fixed-window limiter is used as a bounded fallback.
+
+### Staged Vercel Firewall WAF rate-limit rules
+
+Use edge-level Vercel Firewall rate limiting to absorb abusive bursts before they reach the serverless function. Never mutate live firewall rules without explicit human approval; stage changes in `log` mode first and review traffic before enforcing:
+
+```sh
+# 1. Stage generous read/write rules in log mode (does not block traffic)
+vercel firewall rules add "Rate limit plan reads" \
+  --condition '{"type":"path","op":"eq","value":"/api/plan"}' \
+  --condition '{"type":"method","op":"eq","value":"GET"}' \
+  --action rate_limit \
+  --rate-limit-window 60 \
+  --rate-limit-requests 600 \
+  --rate-limit-keys ip \
+  --rate-limit-action log \
+  --yes
+
+vercel firewall rules add "Rate limit plan writes" \
+  --condition '{"type":"path","op":"eq","value":"/api/plan"}' \
+  --condition '{"type":"method","op":"eq","value":"PUT"}' \
+  --action rate_limit \
+  --rate-limit-window 60 \
+  --rate-limit-requests 300 \
+  --rate-limit-keys ip \
+  --rate-limit-action log \
+  --yes
+
+# 2. Review staged diffs before publishing (human approval required)
+vercel firewall diff
+vercel firewall publish
+
+# 3. Monitor matched traffic before enforcing
+vercel firewall traffic list --since 24h --dimension rule --json
+
+# 4. After confirming no false positives, switch to enforcement and re-publish (human approval required)
+vercel firewall rules update "Rate limit plan reads" --rate-limit-action rate_limit --yes
+vercel firewall rules update "Rate limit plan writes" --rate-limit-action rate_limit --yes
+vercel firewall diff
+vercel firewall publish
+```
+
+Adjust thresholds after reviewing production traffic; remember that Vercel Firewall counters are per region.
+
+### Monitoring, custom metrics & error logging
+
+- **Vercel Custom Metrics (`@vercel/functions`)**: `/api/plan` emits `lifeos.plan.request` (count `1`) and `lifeos.plan.duration_ms` (latency in ms) via `metric()`. Both are tagged strictly with bounded `{ method, outcome }` attributes (zero PII—no user IDs, emails, IPs, tokens, or payloads). Metric emission is synchronous and a safe no-op outside runtimes that support Custom Metrics.
+- **Querying metrics**: After deploying and exercising `/api/plan` (requires Observability Plus on Pro/Enterprise), inspect and query metrics with the Vercel CLI:
+
+  ```sh
+  vc metrics schema
+  vc metrics lifeos.plan.request --aggregation sum --group-by outcome --since 24h
+  vc metrics lifeos.plan.duration_ms --aggregation p95 --group-by outcome --since 24h
+  ```
+
+- **Structured 5xx error logs**: Server-side 5xx errors in `/api/plan` are written as single-line non-PII JSON records (`event: "lifeos.plan.error"`, `level: "error"`, `method`, `stage`, `status`, `errorName`) without raw error messages, authorization headers, tokens, or email addresses.
+
+## Continuous integration
+
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on pushes to `main` and on pull requests using least-privilege `contents: read` permissions and per-ref concurrency cancellation (`cancel-in-progress: true`):
+
+- **`verify` (Node.js 22)**: `npm ci`, `npx prisma generate`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`.
+- **`semgrep` (`semgrep/semgrep:latest`)**: `semgrep --config rules.yml --error --metrics=off` (runs offline against repository rules with no cloud token or embedded secrets).
+
 ## Deploy on Vercel
 
 After approval, import the private repository as a Next.js project. Use Node.js 24 and `npm run build`, which generates Prisma Client before building Next.js. Use a stable HTTPS origin for production. Set `APP_ORIGIN` to that origin and configure the same site and exact root redirect in Supabase. Configure the project URL, publishable key and owner email in Vercel. Rebuild after changing public variables.
