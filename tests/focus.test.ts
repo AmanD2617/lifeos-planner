@@ -57,6 +57,12 @@ test('AI request omits private IDs and accepts only an exact permutation',async(
     assert.equal(await rankSelected(input,response(bad)),null);
   }
   assert.equal(await rankSelected(input,async()=>{throw Error('offline')}),null);
+  let called = false;
+  const spy: typeof fetch = async () => { called = true; return Response.json({}); };
+  assert.equal(await rankSelected({...input, goal:'   '}, spy), null);
+  assert.equal(await rankSelected({...input, selected:[a]}, spy), null);
+  assert.equal(await rankSelected({...input, selected:[a, pin]}, spy), null);
+  assert.equal(called, false);
   controller.abort();
   assert.equal(await rankSelected(input,response('[1,0]')),null);
 });
