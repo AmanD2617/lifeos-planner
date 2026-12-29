@@ -305,18 +305,22 @@ function Overview({
 
 function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => void; legacy: boolean }) {
   if (!legacy) {
-    const planned = Object.keys(plan.days).filter(d => plan.days[d].custom?.length).sort();
-    const items = planned.flatMap(d => plan.days[d].custom ?? []);
+    const planned = Object.keys(plan.days)
+      .filter(d => (plan.days[d].custom?.length ?? 0) > 0 || (plan.days[d].archivedDone ?? 0) > 0)
+      .sort();
+    const scores = planned.map(d => progress(d, plan.days[d], false));
+    const totalDone = scores.reduce((n, s) => n + s.done, 0);
+    const totalTasks = scores.reduce((n, s) => n + s.total, 0);
     return (
       <section className="panel">
         <h2 className="heading"><Target size={20} />Personal progress</h2>
         <p className="sub my-4 tabular-nums">
-          {items.length
-            ? `${items.filter(t => t.done).length} of ${items.length} tasks completed`
+          {totalTasks
+            ? `${totalDone} of ${totalTasks} tasks completed`
             : 'Add a task to your daily or weekly plan to track your progress here.'}
         </p>
-        {planned.map(d => {
-          const score = progress(d, plan.days[d], false);
+        {planned.map((d, index) => {
+          const score = scores[index];
           return (
             <button
               key={d}
@@ -622,6 +626,7 @@ export default function Dashboard({
         </header>
 
         <ReminderBanner
+          accountKey={email}
           today={today}
           pendingTasks={pendingTasks}
           dueFollowUps={dueFollowUps}
@@ -668,6 +673,7 @@ export default function Dashboard({
 
         {settingsOpen && (
           <Settings
+            accountKey={email}
             plan={plan}
             change={change}
             download={download}

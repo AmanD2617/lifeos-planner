@@ -21,6 +21,7 @@ import { Modal } from './ui/dialog';
 export { comparePlans, type PlanComparison };
 
 export type SettingsProps = {
+  accountKey?: string;
   plan: Plan;
   change: (next: Plan) => void;
   download: () => void;
@@ -38,6 +39,7 @@ type RestorePreview = {
 };
 
 export function Settings({
+  accountKey,
   plan,
   change,
   download,
@@ -485,7 +487,7 @@ export function Settings({
 
         {/* Reminders */}
         <section className="border-t border-[#ebe8df] pt-5">
-          <Reminders />
+          <Reminders accountKey={accountKey} />
         </section>
 
         {/* Architecture & security notes */}
