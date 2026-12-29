@@ -24,6 +24,11 @@ const REMINDER_NOTIFIED_KEY = 'lifeos-reminder-notified';
 const REMINDER_EVENT = 'lifeos-reminders-change';
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+export function reminderKey(base: string, accountKey?: string): string {
+  const scope = accountKey?.trim().toLowerCase();
+  return scope ? `${base}:${scope}` : base;
+}
+
 export function parseReminderPrefs(raw: string | null): ReminderPrefs {
   if (!raw) return { ...DEFAULT_REMINDER_PREFS };
   try {
@@ -94,21 +99,22 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-function useReminderPrefs() {
+function useReminderPrefs(accountKey?: string) {
+  const storageKey = reminderKey(REMINDER_STORAGE_KEY, accountKey);
   const raw = useSyncExternalStore(
     subscribeStorage,
-    () => readStorage(REMINDER_STORAGE_KEY),
+    () => readStorage(storageKey),
     () => null,
   );
   const prefs = parseReminderPrefs(raw);
   const update = (next: ReminderPrefs) => {
-    writeStorage(REMINDER_STORAGE_KEY, JSON.stringify(next));
+    writeStorage(storageKey, JSON.stringify(next));
   };
   return { prefs, update };
 }
 
-export function Reminders() {
-  const { prefs, update } = useReminderPrefs();
+export function Reminders({ accountKey }: { accountKey?: string } = {}) {
+  const { prefs, update } = useReminderPrefs(accountKey);
   const [notice, setNotice] = useState('');
   const supported = typeof window !== 'undefined' && 'Notification' in window;
   const permission = supported ? Notification.permission : 'unsupported';
@@ -211,6 +217,7 @@ export function Reminders() {
 }
 
 export function ReminderBanner({
+  accountKey,
   today,
   pendingTasks,
   dueFollowUps,
@@ -218,6 +225,7 @@ export function ReminderBanner({
   onDaily,
   onJobs,
 }: {
+  accountKey?: string;
   today: string;
   pendingTasks: number;
   dueFollowUps: number;
@@ -225,10 +233,12 @@ export function ReminderBanner({
   onDaily: () => void;
   onJobs: () => void;
 }) {
-  const { prefs } = useReminderPrefs();
+  const dismissedKey = reminderKey(REMINDER_DISMISSED_KEY, accountKey);
+  const notifiedKey = reminderKey(REMINDER_NOTIFIED_KEY, accountKey);
+  const { prefs } = useReminderPrefs(accountKey);
   const dismissedDate = useSyncExternalStore(
     subscribeStorage,
-    () => readStorage(REMINDER_DISMISSED_KEY),
+    () => readStorage(dismissedKey),
     () => null,
   );
   const [now, setNow] = useState(() => new Date());
@@ -249,14 +259,14 @@ export function ReminderBanner({
   useEffect(() => {
     if (!due || !prefs.notifications || typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission !== 'granted') return;
-    if (readStorage(REMINDER_NOTIFIED_KEY) === today) return;
-    writeStorage(REMINDER_NOTIFIED_KEY, today);
+    if (readStorage(notifiedKey) === today) return;
+    writeStorage(notifiedKey, today);
     try {
       new Notification('LifeOS daily check-in', { body: summary });
     } catch {
       // Some mobile environments require ServiceWorker notifications
     }
-  }, [due, prefs.notifications, today, summary]);
+  }, [due, prefs.notifications, today, summary, notifiedKey]);
 
   if (!due) return null;
 
@@ -283,7 +293,7 @@ export function ReminderBanner({
           variant="ghost"
           className="size-8 text-[#6a4612]"
           aria-label="Dismiss reminder for today"
-          onClick={() => writeStorage(REMINDER_DISMISSED_KEY, today)}
+          onClick={() => writeStorage(dismissedKey, today)}
         >
           <X size={15} />
         </Button>

@@ -7,6 +7,7 @@ import {
   DEFAULT_REMINDER_PREFS,
   isReminderDue,
   parseReminderPrefs,
+  reminderKey,
   reminderMinutes,
 } from '../components/Reminders';
 
@@ -181,4 +182,11 @@ test('isReminderDue checks enabled flag, schedule time, dismissal, tasks and fol
   assert.equal(isReminderDue(prefs, atTime, null, today, 0, 0), false);
   assert.equal(isReminderDue(prefs, atTime, null, today, 0, 2), true);
   assert.equal(isReminderDue({ ...prefs, followUps: false }, atTime, null, today, 0, 2), false);
+});
+
+test('reminderKey scopes device reminder storage per account', () => {
+  assert.equal(reminderKey('lifeos-reminders', 'Owner@Example.Test '), 'lifeos-reminders:owner@example.test');
+  assert.equal(reminderKey('lifeos-reminders', 'other@example.test'), 'lifeos-reminders:other@example.test');
+  assert.equal(reminderKey('lifeos-reminders', ''), 'lifeos-reminders');
+  assert.equal(reminderKey('lifeos-reminders'), 'lifeos-reminders');
 });
