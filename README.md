@@ -33,7 +33,7 @@ npm run dev
 
 Download a JSON backup before replacing any data. Store it privately outside the repository. It contains plain text, including application notes. To migrate from an earlier planner, export its JSON separately and select that file in the dashboard's import control. Never paste planner data into source code or put a backup under `public/`.
 
-The importer expects a top-level `jobs` array and a `days` object keyed by ISO date. It ignores unrelated top-level flags, supplies `Unknown` for a missing job channel and excludes days and dated applications before **21 November 2026**. Undated applications remain. Check the counts before confirming. Import replaces the whole cloud plan across devices. A save request can be at most 4 MiB.
+The importer expects a top-level `jobs` array and a `days` object keyed by ISO date. It ignores unrelated top-level flags, supplies `Unknown` for a missing job channel and preserves all daily entries in version 1 exports. It excludes unversioned legacy days and dated applications before **21 November 2026**. Undated applications remain. Check the counts before confirming. Import replaces the whole cloud plan across devices. A save request can be at most 4 MiB.
 
 The app polls for changes about every ten seconds while idle. Pending edits live in memory. Wait for **Saved** before closing the tab. If another device saves first, choose **Download copy** to preserve your edits, then **Reload cloud plan** and reapply the changes you need. There is no automatic merge.
 

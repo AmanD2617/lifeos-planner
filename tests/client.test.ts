@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError, PlanSync, readBackup, type View } from "../lib/client";
+import { ApiError, PlanSync, readBackup, serializeBackup, type View } from "../lib/client";
 import { cutoff, type Plan, type Snapshot } from "../lib/contract";
 
 const job = {
@@ -122,4 +122,11 @@ test("failed conflict reload keeps the draft and allows another explicit reload"
   await sync.reload();
   assert.deepEqual(latest().data, initial.data);
   assert.equal(sync.unsaved, false);
+});
+
+test("native backups restore early daily notes while still excluding old applications", () => {
+  const data = { days: { "2026-11-20": { memo: "Keep this note" } }, jobs: [] };
+  assert.deepEqual(readBackup(serializeBackup(data)), data);
+  const old = { ...job, applied: "2026-11-20" };
+  assert.deepEqual(readBackup(JSON.stringify({ ...data, lifeosVersion: 1, jobs: [old] })), data);
 });
