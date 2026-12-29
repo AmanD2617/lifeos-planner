@@ -1,12 +1,12 @@
 # LifeOS
 
-LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified Google account has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day** or the full-page **AI** view, track applications, switch between adaptive **Light (Warm Stone & Terracotta)** and **Dark (Obsidian & Amber)** themes, install LifeOS as a standalone **PWA**, and manage account, integrations, backups, cleanup and privacy inside the redesigned full-page **Settings** workspace. The original owner also keeps the existing study roadmap.
+LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified account (Google Sign-In, or optional verified email + password when `EMAIL_AUTH=true`) has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day** or the full-page **AI** view, track applications and a personal **Reading list**, switch between adaptive **Light (Warm Stone & Terracotta)** and **Dark (Obsidian & Amber)** themes, install LifeOS as a standalone **PWA**, and manage account, integrations, backups, cleanup and privacy inside the redesigned full-page **Settings** workspace. The original owner also keeps the existing study roadmap.
 
 ## Run locally
 
 Use Node.js 24 with npm, a Supabase project, a Google OAuth web client and a private PostgreSQL database. A Supabase-hosted database works. Run `npm ci` from the project root.
 
-1. In Supabase Auth, enable Google and disable other sign-in methods and anonymous access. Copy the Google provider callback URL from Supabase into the Google client's authorized redirect URIs. Enter the Google client ID and secret in Supabase only.
+1. In Supabase Auth, enable Google and disable anonymous access. Copy the Google provider callback URL from Supabase into the Google client's authorized redirect URIs. Enter the Google client ID and secret in Supabase only. To also offer email + password sign-in, sign-up, and password reset, enable the Supabase **Email** provider with email confirmation required and set `EMAIL_AUTH=true` in the server environment. Leave other sign-in methods disabled.
 2. Set the Supabase Site URL to the app's canonical URL and allow the exact redirect `http://localhost:3000/` for development. The app returns to the root of the origin where sign-in began. Start and finish sign-in in the same browser.
 3. Set the variables below in your shell or a private, ignored `.env` in the project root. Prisma CLI and Next.js both need the database settings. Keep credentials, backups and personal data out of Git.
 
@@ -14,8 +14,9 @@ Use Node.js 24 with npm, a Supabase project, a Google OAuth web client and a pri
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Browser-safe publishable key for that project |
-| `OWNER_EMAIL` | Verified Google email for the original roadmap. In single-user mode, only this account has access. |
-| `MULTI_USER` | Server-only flag. Set to `true` to allow other verified Google accounts to start blank planners. Leave unset for single-user access. |
+| `OWNER_EMAIL` | Verified email for the original roadmap. In single-user mode, only this account has access. |
+| `MULTI_USER` | Server-only flag. Set to `true` to allow other verified accounts to start blank planners. Leave unset for single-user access. |
+| `EMAIL_AUTH` | Optional server-only flag. Set to `true` (with the Supabase Email provider and email confirmation enabled) to allow email + password sign-in, sign-up, and password reset alongside Google Sign-In. Leave unset to allow Google only. |
 | `APP_ORIGIN` | `http://localhost:3000` for local development |
 | `DATABASE_URL` | Server-side PostgreSQL runtime connection |
 | `DIRECT_URL` | Direct PostgreSQL connection for migrations |
@@ -28,7 +29,7 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-5. Open [LifeOS](http://localhost:3000/) and choose **Continue with Google**. The API verifies the Supabase session, confirmed email and Google provider on every request. For open sign-up, allow new users in Supabase and make sure the Google OAuth audience permits the intended users. While Google is in testing mode, access can be limited to test accounts. Verify with two accounts that each sees only its own data. Confirm that edits reach **Saved** and appear on a second device.
+5. Open [LifeOS](http://localhost:3000/) and choose **Continue with Google** (or use the email + password sign-in, sign-up, and reset flow when `EMAIL_AUTH=true` and Supabase Email confirmation are enabled). The API verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider (`google`, or `email` only when `EMAIL_AUTH=true`) on every request. For open sign-up, allow new users in Supabase and make sure the Google OAuth audience permits the intended users. While Google is in testing mode, access can be limited to test accounts. Verify with two accounts that each sees only its own data. Confirm that edits reach **Saved** and appear on a second device.
 
 ## Settings, backups, cleanup & reminders
 
@@ -37,7 +38,8 @@ Open **Settings** from the left navigation menu (bottom bar on mobile, or by cli
 - **Adaptive Light & Dark theme**: Choose **System**, **Light** (Warm Editorial Stone `#F7F6F3` & Terracotta `#C25E3A`), or **Dark** (Obsidian Studio `#0E1015` & Amber `#E5A23C`) inside **General & Profile**. Preferences persist locally per device and apply before paint to avoid flashes.
 - **Installable PWA (strictly non-caching)**: Install LifeOS to your home screen or desktop via the quick-access **Install app** button in the header (when supported) or the platform guide under **General & Profile**. `public/sw.js` is strictly non-caching—`/api/` routes, planner data, and authentication tokens are never stored in CacheStorage or IndexedDB.
 - **Integrations**: Use the **Integrations** section in **Settings** (or **Connections** on the Daily plan) to parse pasted confirmation emails into job drafts locally (optionally copied from `integrations/gmail`, with no Gmail OAuth token held in the web app) and export `.ics` focus blocks or opt into a dedicated `calendar.app.created` Google Calendar with session-only consent.
-- **Storage meter**: Measures the serialized save payload against the **4.00 MiB** save limit, showing Day, Task, Job and Trash counts with amber warnings at 70% and red alerts at 85%.
+- **Reading list**: Every signed-in account can add, edit, filter, and track **Books**, **Blogs**, **Articles**, **Papers**, and **Other** reading items on the Daily plan (up to **200** items per plan, safe `http://`/`https://` URLs only, optional page progress and target-date daily pace, plus stale-edit protection). Reading items are included in both JSON and encrypted `.lifeos` backups. The original owner also keeps the private Harry Potter study tracker.
+- **Storage meter**: Measures the serialized save payload against the **4.00 MiB** save limit, showing Day, Task, Job, Reading and Trash counts with amber warnings at 70% and red alerts at 85%.
 - **Preview-before-restore**: Backup import lives exclusively inside **Settings** (never directly on the main dashboard header). Selecting a `.json` or `.lifeos` file validates it locally and displays a side-by-side comparison of Current vs Backup counts without writing to the server until you explicitly confirm. Restores are blocked if your plan changes, has unsaved edits, or is in conflict.
 - **Plain JSON & encrypted `.lifeos` backups**: Download a plain JSON copy anytime via **Export** or **Settings**, or create a device-encrypted `.lifeos` archive in **Settings** using Web Crypto **AES-256-GCM** with **PBKDF2-SHA256 (600,000 iterations)** and a passphrase of at least 12 characters. Passphrases are never stored or sent to the server; if forgotten, the `.lifeos` file cannot be recovered. Downloaded backup files do not expire automatically—delete old local copies when no longer needed.
 - **Cleanup safety**: Any backup containing `cleanup: "auto"` is downgraded to reminders (`"ask"`) on restore so restored tasks are never silently removed.
@@ -50,7 +52,7 @@ The app polls for changes about every ten seconds while idle. Pending edits live
 
 ## Security & architecture honesty
 
-- **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device. See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
+- **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Every API request verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider (`google`, or `email` only when `EMAIL_AUTH=true`). Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations). See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
 - **Transport security**: Production traffic relies on standard HTTPS/TLS provided by the host and browser. End-to-end hybrid ML-KEM post-quantum transport coverage across browser, CDN, application runtime and database connections has not been verified and is not claimed.
 
 ## Deploy on Vercel

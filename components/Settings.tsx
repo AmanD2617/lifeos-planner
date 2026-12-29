@@ -28,6 +28,7 @@ export { comparePlans, type PlanComparison };
 export type SettingsProps = {
   accountKey?: string;
   email?: string;
+  authProvider?: string;
   date?: string;
   legacy?: boolean;
   signOut?: () => void;
@@ -92,6 +93,7 @@ function SectionHeader({
 export function Settings({
   accountKey,
   email,
+  authProvider,
   date,
   legacy,
   signOut,
@@ -113,6 +115,7 @@ export function Settings({
   const warn = !high && stats.percent >= 70;
   const activeDate = date ?? dateKey(new Date());
   const displayEmail = email ?? accountKey ?? '';
+  const isEmailAuth = authProvider === 'email';
 
   const [pendingEncrypted, setPendingEncrypted] = useState<File | null>(null);
   const [decryptPassphrase, setDecryptPassphrase] = useState('');
@@ -309,7 +312,7 @@ export function Settings({
           <SectionHeader
             id="settings-general-heading"
             title="General & Profile"
-            description="Your signed-in Google account, theme preference, and device install options."
+            description="Your signed-in account, theme preference, and device install options."
           />
 
           <div className="grid gap-5 lg:grid-cols-2 items-stretch">
@@ -330,7 +333,7 @@ export function Settings({
                         <span className="truncate">{legacy ? 'Aman' : 'My account'}</span>
                       </h3>
                       <p className="truncate text-sm text-[var(--text-secondary)]" title={displayEmail}>
-                        {displayEmail || 'Signed in with Google'}
+                        {displayEmail || (isEmailAuth ? 'Signed in with email' : 'Signed in with Google')}
                       </p>
                     </div>
                   </div>
@@ -339,7 +342,7 @@ export function Settings({
                 <div className="flex flex-wrap gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--success-text)]">
                     <CheckCircle2 size={12} aria-hidden />
-                    Google Sign-In
+                    {isEmailAuth ? 'Email & password' : 'Google Sign-In'}
                   </span>
                   <span className="inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]">
                     {legacy ? 'Owner workspace' : 'Personal workspace'}
@@ -347,7 +350,9 @@ export function Settings({
                 </div>
 
                 <p className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  Sign-in, two-factor verification, and password recovery are managed directly through your Google Account. LifeOS verifies your session on every save and sync.
+                  {isEmailAuth
+                    ? 'Your email address is verified before access is granted, and LifeOS verifies your session on every save and sync. Manage your password using the reset link flow on the sign-in screen.'
+                    : 'Sign-in, two-factor verification, and password recovery are managed directly through your Google Account. LifeOS verifies your email and session on every save and sync.'}
                 </p>
               </div>
 
@@ -481,14 +486,15 @@ export function Settings({
                     style={{ width: `${Math.max(stats.bytes > 0 ? 1 : 0, pct)}%` }}
                   />
                 </div>
-                <dl className="grid grid-cols-4 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-2.5 text-center tabular-nums">
+                <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-2.5 text-center tabular-nums">
                   {[
                     ['Days', stats.days],
                     ['Tasks', stats.tasks],
                     ['Jobs', stats.jobs],
+                    ['Readings', stats.readings],
                     ['Trash', stats.trash],
                   ].map(([label, value]) => (
-                    <div key={String(label)}>
+                    <div key={String(label)} className="last:col-span-2 sm:last:col-span-1">
                       <dt className="text-[11px] text-[var(--text-muted)]">{label}</dt>
                       <dd className="text-sm font-bold text-[var(--text-primary)]">{value}</dd>
                     </div>
@@ -685,6 +691,11 @@ export function Settings({
                         <td className="py-1.5 text-right font-semibold">{preview.comparison.incoming.tasks}</td>
                       </tr>
                       <tr>
+                        <td className="py-1.5">Readings</td>
+                        <td className="py-1.5 text-right">{preview.comparison.current.readings}</td>
+                        <td className="py-1.5 text-right font-semibold">{preview.comparison.incoming.readings}</td>
+                      </tr>
+                      <tr>
                         <td className="py-1.5">Trash</td>
                         <td className="py-1.5 text-right">{preview.comparison.current.trash}</td>
                         <td className="py-1.5 text-right font-semibold">{preview.comparison.incoming.trash}</td>
@@ -779,7 +790,7 @@ export function Settings({
                 Storage &amp; RLS isolation
               </h3>
               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Plans are currently stored in a single PostgreSQL JSONB row per account protected by row-level security (<code>lifeos.owner_id</code>) and optimistic revision locking (<code>409</code> on concurrent edits). A normalized per-record table migration is planned next.
+                Plans are currently stored in a single PostgreSQL JSONB row per account protected by row-level security (<code>lifeos.owner_id</code>) and optimistic revision locking (<code>409</code> on concurrent edits). Every API request verifies your session and confirmed email (<code>email_confirmed_at</code>). A normalized per-record table migration is planned next.
               </p>
             </article>
             <article className="panel min-w-0 space-y-2">
