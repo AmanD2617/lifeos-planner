@@ -533,13 +533,6 @@ textarea.field { resize: vertical; }
     height: 18px;
     flex-shrink: 0;
   }
-  .sidebar nav button .nav-label {
-    display: block;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .nav-label-full {
     display: none;
   }

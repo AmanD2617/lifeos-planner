@@ -53,7 +53,17 @@ export function applyThemePreference(pref: ThemePreference): void {
 function subscribeTheme(onStoreChange: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === THEME_STORAGE_KEY) onStoreChange();
+    if (event.key === null || event.key === THEME_STORAGE_KEY) {
+      if (typeof document !== 'undefined') {
+        const pref = readThemePreference();
+        if (pref === 'light' || pref === 'dark') {
+          document.documentElement.dataset.theme = pref;
+        } else {
+          delete document.documentElement.dataset.theme;
+        }
+      }
+      onStoreChange();
+    }
   };
   window.addEventListener('storage', handleStorage);
   window.addEventListener(THEME_EVENT, onStoreChange);

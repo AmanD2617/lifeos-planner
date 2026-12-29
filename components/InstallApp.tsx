@@ -71,17 +71,18 @@ export function InstallAppSection() {
             <Download size={16} aria-hidden />
             {installing ? 'Installing…' : 'Install LifeOS app'}
           </Button>
-          {outcome === 'dismissed' && (
-            <span className="text-xs text-[var(--text-muted)]">
-              Prompt dismissed. You can install anytime from your browser menu.
-            </span>
-          )}
         </div>
       )}
 
       {!installed && outcome === 'accepted' && (
         <p className="mt-3 text-xs font-medium text-[var(--success-text)]" role="status">
           Installation started. Check your home screen or applications list.
+        </p>
+      )}
+
+      {!installed && outcome === 'dismissed' && (
+        <p className="mt-3 text-xs text-[var(--text-muted)]" role="status">
+          Prompt dismissed. You can install anytime from your browser menu.
         </p>
       )}
 

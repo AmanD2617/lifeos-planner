@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import Dashboard from "@/components/Dashboard";
@@ -24,11 +24,210 @@ function supabase() {
   });
 }
 
-function Entry({ message, action, label, recover }: {
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function EmailAuthSection({ disabled, onMessage }: {
+  disabled: boolean;
+  onMessage: (message: string) => void;
+}) {
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const isSignup = mode === "signup";
+  const controlsDisabled = disabled || busy;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleanEmail = email.trim();
+    if (!isValidEmail(cleanEmail)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (isSignup ? password.length < 8 : password.length === 0) {
+      setError(isSignup ? "Password must be at least 8 characters." : "Enter your password.");
+      return;
+    }
+    setError("");
+    onMessage("");
+    setBusy(true);
+    try {
+      if (isSignup) {
+        const { data, error: signUpError } = await supabase().auth.signUp({
+          email: cleanEmail,
+          password,
+          options: { emailRedirectTo: window.location.origin + "/" },
+        });
+        if (signUpError) throw signUpError;
+        if (!data.session) {
+          onMessage("Check your inbox to verify your email before signing in.");
+          setPassword("");
+        }
+      } else {
+        const { error: signInError } = await supabase().auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (signInError) throw signInError;
+      }
+    } catch {
+      setError(
+        isSignup
+          ? "Unable to create account. Check your details and try again."
+          : "Invalid email or password, or your email is not verified yet.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forgotPassword() {
+    const cleanEmail = email.trim();
+    if (!isValidEmail(cleanEmail)) {
+      setError("Enter your email address above to receive a reset link.");
+      return;
+    }
+    setError("");
+    onMessage("");
+    setBusy(true);
+    try {
+      const { error: resetError } = await supabase().auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: window.location.origin + "/",
+      });
+      if (resetError) throw resetError;
+      onMessage("If an account exists for that email, a password reset link has been sent.");
+    } catch {
+      setError("Unable to send reset link. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-1 grid min-w-0 gap-3.5">
+      <div className="flex items-center gap-3 text-xs font-medium text-[var(--text-muted)]">
+        <span className="h-px flex-1 bg-[var(--border-subtle)]" aria-hidden />
+        <span>or continue with email</span>
+        <span className="h-px flex-1 bg-[var(--border-subtle)]" aria-hidden />
+      </div>
+
+      <div
+        role="tablist"
+        aria-label="Email authentication mode"
+        className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!isSignup}
+          disabled={controlsDisabled}
+          onClick={() => {
+            setMode("signin");
+            setError("");
+            onMessage("");
+          }}
+          className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+            !isSignup
+              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Sign in
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isSignup}
+          disabled={controlsDisabled}
+          onClick={() => {
+            setMode("signup");
+            setError("");
+            onMessage("");
+          }}
+          className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors ${
+            isSignup
+              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          Create account
+        </button>
+      </div>
+
+      <form onSubmit={submit} noValidate className="grid min-w-0 gap-3">
+        <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--text-primary)]">
+          Email
+          <input
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            disabled={controlsDisabled}
+            className="field"
+            placeholder="you@example.com"
+            value={email}
+            onChange={event => setEmail(event.target.value)}
+            required
+          />
+        </label>
+        <label className="grid min-w-0 gap-1 text-xs font-semibold text-[var(--text-primary)]">
+          Password
+          <input
+            type="password"
+            autoComplete={isSignup ? "new-password" : "current-password"}
+            disabled={controlsDisabled}
+            className="field"
+            placeholder={isSignup ? "At least 8 characters" : "Enter your password"}
+            value={password}
+            onChange={event => setPassword(event.target.value)}
+            minLength={isSignup ? 8 : undefined}
+            required
+          />
+        </label>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-text)]"
+          >
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={controlsDisabled}
+          className="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
+        >
+          {busy
+            ? (isSignup ? "Creating account…" : "Signing in…")
+            : (isSignup ? "Create account" : "Sign in with email")}
+        </button>
+
+        {!isSignup && (
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            onClick={forgotPassword}
+            className="justify-self-start text-xs font-medium text-[var(--accent)] underline-offset-4 hover:underline disabled:opacity-60"
+          >
+            Forgot password?
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
+
+function Entry({ message, action, label, recover, children }: {
   message?: string;
   action?: () => void;
   label?: string;
   recover?: () => void;
+  children?: ReactNode;
 }) {
   return (
     <main className="grid min-h-dvh place-items-center bg-[var(--bg-canvas)] p-4 sm:p-10">
@@ -47,7 +246,7 @@ function Entry({ message, action, label, recover }: {
             </div>
           </div>
         </div>
-        <section className="flex flex-col justify-center gap-5 p-7 sm:p-12">
+        <section className="flex min-w-0 flex-col justify-center gap-4 p-6 sm:p-10 md:p-12">
           <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[var(--accent)] uppercase">
             <LockKeyhole size={15} aria-hidden /> Private workspace
           </div>
@@ -72,11 +271,12 @@ function Entry({ message, action, label, recover }: {
             <button
               type="button"
               onClick={action}
-              className="mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4"
+              className="mt-1 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4"
             >
               {label} <ArrowRight size={17} aria-hidden />
             </button>
           )}
+          {children}
           <p className="text-sm text-[var(--text-muted)]" role="status">{message}</p>
         </section>
       </div>
@@ -145,7 +345,7 @@ function Workspace({ session }: { session: Session }) {
         action={signOut}
         label="Sign out"
         message={error || (denied === 403
-          ? "This account cannot open the planner. Sign in again with a verified Google account."
+          ? "This account cannot open the planner. Sign in again with a verified Google or enabled email account."
           : "Your session expired. Sign out and reconnect.")}
       />
     );
@@ -192,6 +392,7 @@ function Workspace({ session }: { session: Session }) {
           download={download}
           restore={sync.restore}
           email={session.user.email ?? ""}
+          authProvider={typeof session.user.app_metadata?.provider === "string" ? session.user.app_metadata.provider : undefined}
           status={error || view.status}
           conflict={!!view.conflict}
           unsaved={!!view.unsaved}
@@ -245,7 +446,9 @@ export default function Page() {
     <Entry
       action={redirecting ? undefined : signIn}
       label="Continue with Google"
-      message={redirecting ? "Opening Google…" : message || "Sign in with Google to open your private planner."}
-    />
+      message={redirecting ? "Opening Google…" : message || "Sign in with Google or email to open your private planner."}
+    >
+      <EmailAuthSection disabled={redirecting} onMessage={setMessage} />
+    </Entry>
   );
 }
