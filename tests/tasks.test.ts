@@ -45,7 +45,7 @@ test('concurrent remote changes prevent both overwrite and deletion',()=>{
 
 test('a full destination rejects new tasks and moves without removing the source',()=>{
   const custom=Array.from({length:dailyLimit},(_,i)=>({...original,id:String(i)}));
-  const full={...plan,days:{...plan.days,[tomorrow]:{custom}}};
+  const full:Plan={...plan,days:{...plan.days,[tomorrow]:{custom}}};
   assert.equal(changeTask(full,selection,tomorrow,original),null);
   assert.equal(changeTask(full,{date:tomorrow},tomorrow,original),null);
   assert.equal(full.days[date].custom?.length,1);
