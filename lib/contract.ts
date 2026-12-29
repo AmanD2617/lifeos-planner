@@ -1,13 +1,30 @@
 export const stages = ['Applied','Processing','Assessment','Interview','Offer','Closed','Verify'] as const;
 export const channels = ['On-campus','Off-campus','Unknown'] as const;
+export const readingKinds = ['Book', 'Blog', 'Article', 'Paper', 'Other'] as const;
+export const readingStatuses = ['To read', 'Reading', 'Finished'] as const;
+export type ReadingKind = (typeof readingKinds)[number];
+export type ReadingStatus = (typeof readingStatuses)[number];
+export type ReadingItem = {
+  id: string;
+  title: string;
+  kind: ReadingKind;
+  status: ReadingStatus;
+  author?: string;
+  url?: string;
+  pagesDone?: number;
+  totalPages?: number;
+  targetDate?: string;
+  note?: string;
+  updatedAt?: string;
+};
 export type Job = {company:string; role:string; stage:typeof stages[number]; channel:typeof channels[number]; applied:string; next:string; note:string};
 export type PersonalTask = {id:string;title:string;minutes:number;done:boolean;completedAt?:string;priority?:number;deadline?:string;pinned?:boolean};
 export type Day = {custom?:PersonalTask[];archivedDone?:number;archivedMinutes?:number;memo?:string;mode?:'Regular'|'Light';pages?:string; [task:number]:boolean};
-export type Plan = {jobs:Job[];days:Record<string,Day>;cleanup?:'keep'|'ask'|'auto';trash?:{date:string;task:PersonalTask;removedAt:string}[]};
+export type Plan = {jobs:Job[];days:Record<string,Day>;cleanup?:'keep'|'ask'|'auto';trash?:{date:string;task:PersonalTask;removedAt:string}[];readings?:ReadingItem[]};
 export type Snapshot = {revision:number;data:Plan};
 export type DashboardProps = {
  legacy:boolean; plan:Plan; change:(next:Plan)=>void; status:string; signOut:()=>void;
- download:()=>void; restore:(file:File)=>Promise<void>; email:string;
+ download:()=>void; restore:(file:File)=>Promise<void>; email:string; authProvider?:string;
 };
 export const cutoff='2026-11-21';
 export const endpoint='/api/plan';
