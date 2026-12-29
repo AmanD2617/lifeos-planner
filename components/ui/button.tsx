@@ -8,10 +8,10 @@ const variants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-[#115c52] text-white shadow-[0_1px_2px_rgba(12,46,42,0.14)] hover:bg-[#0c4740]',
-        outline: 'bg-[#fffefb] text-[#16332f] border border-[#dcd7cb] hover:bg-[#f4f1e8] hover:border-[#cec8b9]',
-        ghost: 'text-[#16332f] hover:bg-[#16332f]/6',
-        danger: 'text-white bg-[#a63a2e] shadow-[0_1px_2px_rgba(120,30,20,0.16)] hover:bg-[#8b2e24]',
+        default: 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs hover:bg-[var(--accent-hover)]',
+        outline: 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-hover)]',
+        ghost: 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',
+        danger: 'bg-[var(--danger)] text-white shadow-xs hover:bg-[var(--danger-hover)]',
       },
       size: {
         default: 'px-4 min-h-11',

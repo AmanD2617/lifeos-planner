@@ -8,12 +8,13 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f5f7f4",
-    theme_color: "#133c37",
+    background_color: "#0E1015",
+    theme_color: "#0E1015",
     icons: [192, 512].map(size => ({
       src: `/lifeos-${size}.png`,
       type: "image/png",
       sizes: `${size}x${size}`,
+      purpose: "any",
     })),
   };
 }

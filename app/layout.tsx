@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { PwaBootstrap } from "@/components/InstallApp";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,8 +12,23 @@ export const metadata: Metadata = {
   icons: { apple: "/lifeos-192.png" },
 };
 
-export const viewport: Viewport = { themeColor: "#133c37" };
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F6F3" },
+    { media: "(prefers-color-scheme: dark)", color: "#0E1015" },
+  ],
+};
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en"><body>{children}</body></html>;
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body>
+        <PwaBootstrap />
+        {children}
+      </body>
+    </html>
+  );
 }

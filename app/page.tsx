@@ -31,25 +31,30 @@ function Entry({ message, action, label, recover }: {
   recover?: () => void;
 }) {
   return (
-    <main className="grid min-h-dvh place-items-center bg-[#f4f2ec] p-4 sm:p-10">
-      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-[#e2dfd5] bg-[#fffefb] shadow-[0_14px_38px_rgba(12,46,42,0.09)] md:grid-cols-[1.15fr_1fr]">
-        <div className="relative isolate min-h-60 overflow-hidden bg-[#0c3330] md:min-h-[32rem]">
+    <main className="grid min-h-dvh place-items-center bg-[var(--bg-canvas)] p-4 sm:p-10">
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-modal)] md:grid-cols-[1.15fr_1fr]">
+        <div className="relative isolate min-h-60 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] md:min-h-[32rem] md:border-r md:border-b-0">
           <Landscape />
-          <div className="relative flex h-full flex-col justify-between gap-12 p-7 text-white sm:p-12">
+          <div className="relative flex h-full flex-col justify-between gap-12 p-7 text-[var(--text-primary)] sm:p-12">
             <div className="flex items-center gap-3 text-2xl font-bold"><Mark />LifeOS</div>
-            <h1 className="max-w-[13ch] text-4xl leading-[1.1] font-bold tracking-tight text-white sm:text-5xl">
-              One day <br />at a time<span className="text-[#efc26b]">.</span>
-            </h1>
+            <div>
+              <h1 className="max-w-[13ch] text-4xl leading-[1.08] font-extrabold tracking-tight text-[var(--text-primary)] sm:text-5xl">
+                One day <br />at a time<span className="text-[var(--accent)]">.</span>
+              </h1>
+              <p className="mt-4 max-w-[30ch] text-sm leading-relaxed text-[var(--text-secondary)]">
+                A calm, private workspace for daily focus, weekly review, and job applications.
+              </p>
+            </div>
           </div>
         </div>
         <section className="flex flex-col justify-center gap-5 p-7 sm:p-12">
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[#1c6257] uppercase">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-[var(--accent)] uppercase">
             <LockKeyhole size={15} aria-hidden /> Private workspace
           </div>
-          <h2 className="text-3xl font-bold tracking-tight text-[#14332f]">
+          <h2 className="text-3xl font-bold tracking-tight text-[var(--text-primary)]">
             {recover ? "Save your draft" : "Welcome back"}
           </h2>
-          <p className="text-sm leading-relaxed text-[#526560]">
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
             {recover
               ? "Your session expired before your edits were saved. Download a private copy of your plan before signing out. You can restore it from Settings after signing in again."
               : "Plan your week, track practice and follow up on applications across your devices."}
@@ -58,7 +63,7 @@ function Entry({ message, action, label, recover }: {
             <button
               type="button"
               onClick={recover}
-              className="min-h-12 cursor-pointer rounded-xl bg-[#efc26b] px-3 text-sm font-semibold text-[#133430] hover:bg-[#f5d28a] transition-colors"
+              className="min-h-12 cursor-pointer rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] px-4 text-sm font-semibold text-[var(--warning-text)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               Download draft
             </button>
@@ -67,12 +72,12 @@ function Entry({ message, action, label, recover }: {
             <button
               type="button"
               onClick={action}
-              className="mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[#0c3330] px-3 text-sm font-semibold text-white hover:bg-[#144a44] transition-colors focus-visible:outline-2 focus-visible:outline-offset-4"
+              className="mt-2 flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-ink)] shadow-xs transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-4"
             >
               {label} <ArrowRight size={17} aria-hidden />
             </button>
           )}
-          <p className="text-sm text-[#526560]" role="status">{message}</p>
+          <p className="text-sm text-[var(--text-muted)]" role="status">{message}</p>
         </section>
       </div>
     </main>
@@ -164,7 +169,7 @@ function Workspace({ session }: { session: Session }) {
       {view.conflict && (
         <div
           role="alert"
-          className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-[#e7d19d] bg-[#fcf3dc] p-4 text-sm text-[#6b420b]"
+          className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-[var(--warning-border)] bg-[var(--warning-bg)] p-4 text-sm text-[var(--warning-text)]"
         >
           The cloud plan changed. Save a copy of this version before reloading.
           <button className="font-bold underline" onClick={download}>Download copy</button>
