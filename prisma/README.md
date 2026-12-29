@@ -32,3 +32,13 @@ Grant database CONNECT separately if revoked. If a shadow database lacks the run
 ## Rollback
 
 For an immediate return to one account, disable `MULTI_USER` and redeploy the scoped API. Keep the scoped database policy. Existing user data stays intact. To roll back to a pre-scope API, first disable open access, drain all open-mode deployments and restore the previous owner-only policy from the saved definition within one transaction. Verify owner access before routing traffic to the older build. Preserve all rows and reconcile migration history before a future upgrade. Older clients may discard custom fields on save, so protect recent data with backups and avoid writes from older clients.
+
+## Planned per-record migration roadmap
+
+Currently each account's entire plan is persisted in a single `Planner` row (`ownerId`, `revision`, `data` JSONB) with a 4.00 MiB save payload cap and whole-plan optimistic concurrency (`409` conflict on stale revision). Completed-task cleanup, Trash retention and the Settings storage meter keep accounts safely within this envelope today.
+
+The next storage milestone is a staged migration to normalized per-record tables (`PlannerDay`, `PlannerTask`, `JobApplication`, `PlannerTrash`) with the same transaction-local `lifeos.owner_id` RLS policy on every table:
+
+1. **Dual-write & backfill**: Introduce normalized tables with `ownerId` + `updatedAt` + per-record `revision`, backfill from `Planner.data` inside an idempotent migration, and verify parity against existing JSONB snapshots.
+2. **Per-record API routes**: Serve incremental reads/mutations (by date window or application ID) so edits on separate days or applications no longer conflict at the whole-plan level and multi-year history is no longer bounded by a single 4 MiB request.
+3. **Backup compatibility**: Preserve `.json` and encrypted `.lifeos` export/restore compatibility by assembling and importing the same versioned `Plan` contract.
