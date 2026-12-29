@@ -7,37 +7,46 @@ import {Modal} from './ui/dialog';
 
 type Props={jobs:Job[];today:string;save:(jobs:Job[])=>void;showDue:boolean;toggleDue:()=>void};
 
-function JobForm({initial,save,remove,close}:{initial:Job;save:(job:Job)=>void;remove?:()=>void;close:()=>void}) {
+function JobForm({initial,stale,save,remove,close}:{initial:Job;stale:boolean;save:(job:Job)=>void;remove?:()=>void;close:()=>void}) {
   const [job,setJob]=useState(initial);
-  const [confirm,setConfirm]=useState(false);
+  const [mode,setMode]=useState<'edit'|'delete'|'conflict'>('edit');
+  // Once the original changes, never revive a pending deletion, even if a later poll matches.
+  if(stale && mode!=='conflict') setMode('conflict');
+  const blocked=stale || mode==='conflict';
+  const dismiss=()=>{
+    if(!blocked || job===initial || window.confirm('Discard your unsaved application draft?')) close();
+  };
   const field=(key:keyof Job)=>({
     value:job[key],
     onChange:(e:{target:{value:string}})=>setJob({...job,[key]:e.target.value}),
   });
-  if(confirm) return <Modal title="Delete application?" close={()=>setConfirm(false)}>
+  if(mode==='delete'&&!blocked) return <Modal title="Delete application?" close={()=>setMode('edit')}>
     <p className="break-words">Remove {job.company} · {job.role} and its notes? This can’t be undone.</p>
     <div className="mt-5 flex justify-end gap-2">
-      <Button variant="outline" onClick={()=>setConfirm(false)}>Keep</Button>
+      <Button variant="outline" onClick={()=>setMode('edit')}>Keep</Button>
       <Button variant="danger" onClick={remove}>Delete</Button>
     </div>
   </Modal>;
-  return <Modal title={remove?'Edit application':'New application'} close={close}>
+  return <Modal title={blocked?'Application changed':remove?'Edit application':'New application'} close={dismiss}>
+    {blocked&&<p role="alert" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+      This application changed or was removed on another device. Copy your draft before closing, then check the latest applications.
+    </p>}
     <form className="grid gap-4" onSubmit={e=>{
       e.preventDefault();
-      if(job.company.trim()&&job.role.trim())save({...job,company:job.company.trim(),role:job.role.trim()});
+      if(!blocked&&job.company.trim()&&job.role.trim())save({...job,company:job.company.trim(),role:job.role.trim()});
     }}>
-      <label>Company<input className="field" data-testid="company" required maxLength={256} {...field('company')}/></label>
-      <label>Role<input className="field" data-testid="role" required maxLength={256} {...field('role')}/></label>
+      <label>Company<input readOnly={blocked} className="field" data-testid="company" required maxLength={256} {...field('company')}/></label>
+      <label>Role<input readOnly={blocked} className="field" data-testid="role" required maxLength={256} {...field('role')}/></label>
       <div className="grid grid-cols-2 gap-3">
-        <label>Stage<select className="field" {...field('stage')}>{stages.map(s=><option key={s}>{s}</option>)}</select></label>
-        <label>Channel<select className="field" {...field('channel')}>{channels.map(c=><option key={c}>{c}</option>)}</select></label>
-        <label>Applied<input type="date" min={cutoff} max="9999-12-31" className="field" {...field('applied')}/></label>
-        <label>Follow-up<input type="date" min="1000-01-01" max="9999-12-31" className="field" {...field('next')}/></label>
+        <label>Stage<select disabled={blocked} className="field" {...field('stage')}>{stages.map(s=><option key={s}>{s}</option>)}</select></label>
+        <label>Channel<select disabled={blocked} className="field" {...field('channel')}>{channels.map(c=><option key={c}>{c}</option>)}</select></label>
+        <label>Applied<input readOnly={blocked} type="date" min={cutoff} max="9999-12-31" className="field" {...field('applied')}/></label>
+        <label>Follow-up<input readOnly={blocked} type="date" min="1000-01-01" max="9999-12-31" className="field" {...field('next')}/></label>
       </div>
-      <label>Notes<textarea rows={3} className="field" maxLength={16000} {...field('note')}/></label>
+      <label>Notes<textarea readOnly={blocked} rows={3} className="field" maxLength={16000} {...field('note')}/></label>
       <div className="flex justify-between gap-2">
-        {remove&&<Button type="button" variant="ghost" className="text-red-800" onClick={()=>setConfirm(true)}><Trash2 size={16}/>Delete</Button>}
-        <Button type="submit" data-testid="save-job" className="ml-auto" disabled={!job.company.trim()||!job.role.trim()}>Save application</Button>
+        {remove&&<Button type="button" variant="ghost" disabled={blocked} className="text-red-800" onClick={()=>setMode('delete')}><Trash2 size={16}/>Delete</Button>}
+        <Button type="submit" data-testid="save-job" className="ml-auto" disabled={blocked||!job.company.trim()||!job.role.trim()}>Save application</Button>
       </div>
     </form>
   </Modal>;
@@ -110,11 +119,7 @@ export function Jobs({jobs,today,save,showDue,toggleDue}:Props) {
         <p className="sub mt-1">{jobs.length?'Change your filters to see more roles.':'Add a job to start tracking your search.'}</p>
       </div>}
     </section>
-    {stale&&<Modal title="Application changed" close={close}>
-      <p>This entry changed while you were editing. Open it again to review the latest details before making changes.</p>
-      <Button className="mt-4" onClick={close}>Back to applications</Button>
-    </Modal>}
-    {editor&&!stale&&<JobForm initial={jobs[index]??{company:'',role:'',channel:'Off-campus',stage:'Applied',applied:today>=cutoff?today:'',next:'',note:''}}
+    {editor&&<JobForm stale={stale} initial={editor.original??{company:'',role:'',channel:'Off-campus',stage:'Applied',applied:today>=cutoff?today:'',next:'',note:''}}
       close={close} remove={index<0?undefined:()=>{save(jobs.filter((_,i)=>i!==index));close()}}
       save={job=>{save(index<0?[job,...jobs]:jobs.map((j,i)=>i===index?job:j));close()}}/>}
   </div>;
