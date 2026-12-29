@@ -19,6 +19,7 @@ import { AiWorkspace, Focus, type AiSessionConfig } from './Focus';
 import { InstallAppButton } from './InstallApp';
 import { Jobs } from './Jobs';
 import { Landscape, Mark } from './Landscape';
+import { ReadingCard } from './Reading';
 import { ReminderBanner } from './Reminders';
 import { Settings } from './Settings';
 import { AddTask, TaskEditor, TaskRows, type TaskActions } from './TaskEditor';
@@ -273,6 +274,7 @@ function Overview({
               <ChevronRight className="ml-auto" size={16} />
             </button>
           </section>
+          <ReadingCard plan={plan} change={change} today={today} />
           {legacy && (
             <section className="panel">
               <h2 className="heading"><BookOpen size={19} />Reading</h2>
@@ -539,6 +541,7 @@ export default function Dashboard({
   signOut,
   download,
   email,
+  authProvider,
   legacy,
   conflict,
   unsaved,
@@ -704,6 +707,7 @@ export default function Dashboard({
           <Settings
             accountKey={email}
             email={email}
+            authProvider={authProvider}
             date={date}
             legacy={legacy}
             signOut={signOut}
