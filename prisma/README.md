@@ -1,6 +1,6 @@
 # Planner account isolation
 
-The API asks Supabase Auth to verify each bearer token. The verified account UUID determines the database row. With `MULTI_USER=true`, every confirmed Google account has its own row. Otherwise only the Google account matching `OWNER_EMAIL` is admitted. Keep this email configured in both modes to identify the original roadmap.
+The API asks Supabase Auth to verify each bearer token. The verified account UUID determines the database row. Access checks inspect `email_confirmed_at` and server-controlled `app_metadata.providers` / `app_metadata.provider` (never `user_metadata`): `google` identities—including email-first users who later linked Google—are permitted, while `email`-only accounts require `EMAIL_AUTH=true`. With `MULTI_USER=true`, every confirmed eligible account has its own row. Otherwise only the eligible account matching `OWNER_EMAIL` is admitted. Keep this email configured in both modes to identify the original roadmap. On the client, `GET /api/auth/config` returns only `{ emailAuth, multiUser }` (`Cache-Control: private, no-store`) to keep the sign-in UI aligned with server flags without exposing PII or secrets.
 
 The API applies a parameterized transaction-local `lifeos.owner_id` and an explicit UUID filter on every read and write. The policy denies access when the setting is absent or empty. Pool reuse is safe across commits and rollbacks because the setting lives only for the current transaction. A holder of the SQL password could set an arbitrary UUID. Keep this role and all database URLs exclusively on the server. Never give browser roles membership or expose an arbitrary SQL endpoint.
 
@@ -20,6 +20,17 @@ GRANT SELECT, INSERT, UPDATE ("revision", "data") ON public."Planner" TO lifeos_
 ```
 
 Grant database CONNECT separately if revoked. If a shadow database lacks the runtime role, the scope migration leaves row security enabled with no runtime policy. If the role is provisioned later, reapply the account scope SQL after creating the role. Do not use an administrator, service role or table owner as the app login.
+
+## Runtime RLS role check (`assertRlsRoleSafe`)
+
+In multi-user production (`NODE_ENV=production`, `MULTI_USER=true`, and a non-loopback `APP_ORIGIN`), `lib/server/planner.ts` runs `assertRlsRoleSafe` before executing account-scoped queries. It checks `pg_roles` for the active database role using a parameterized query and **fails closed** if `rolsuper` or `rolbypassrls` is true, if no role row is returned, or if the role lookup errors. Always run production traffic as the restricted `lifeos_planner` role (`NOSUPERUSER NOBYPASSRLS`). Setting `ALLOW_UNRESTRICTED_DB_ROLE=true` bypasses this guard and is provided only as an explicit, non-recommended escape hatch.
+
+## Production multi-user checklist
+
+1. Connect `DATABASE_URL` as `lifeos_planner` (`NOSUPERUSER NOBYPASSRLS`) with minimum table grants and keep migration credentials in `DIRECT_URL` outside the runtime environment.
+2. Confirm `assertRlsRoleSafe` passes with `MULTI_USER=true` (do not set `ALLOW_UNRESTRICTED_DB_ROLE`).
+3. If enabling email + password auth, set `EMAIL_AUTH=true` and require email confirmation in Supabase Auth.
+4. For Google Sign-In across multiple accounts, configure the Google OAuth consent screen with an **External** audience published **In production** (a Personal-use restricted client triggers `Error 403: client_user_mismatch` for other accounts).
 
 ## Existing owner-only database
 

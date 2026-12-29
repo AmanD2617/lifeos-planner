@@ -6,7 +6,7 @@ LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI,
 
 Use Node.js 24 with npm, a Supabase project, a Google OAuth web client and a private PostgreSQL database. A Supabase-hosted database works. Run `npm ci` from the project root.
 
-1. In Supabase Auth, enable Google and disable anonymous access. Copy the Google provider callback URL from Supabase into the Google client's authorized redirect URIs. Enter the Google client ID and secret in Supabase only. To also offer email + password sign-in, sign-up, and password reset, enable the Supabase **Email** provider with email confirmation required and set `EMAIL_AUTH=true` in the server environment. Leave other sign-in methods disabled.
+1. In Supabase Auth, enable Google and disable anonymous access. Copy the Google provider callback URL from Supabase into the Google client's authorized redirect URIs. Enter the Google client ID and secret in Supabase only. Configure the Google OAuth consent screen with an **External** audience and publish it to **In production** (or explicitly add allowed test accounts while in Testing mode). Do **not** use a Personal-use restricted OAuth client, which triggers `Error 403: client_user_mismatch` for any other Google account. To also offer email + password sign-in, sign-up, and password reset, enable the Supabase **Email** provider with email confirmation required and set `EMAIL_AUTH=true` in the server environment. Leave other sign-in methods disabled.
 2. Set the Supabase Site URL to the app's canonical URL and allow the exact redirect `http://localhost:3000/` for development. The app returns to the root of the origin where sign-in began. Start and finish sign-in in the same browser.
 3. Set the variables below in your shell or a private, ignored `.env` in the project root. Prisma CLI and Next.js both need the database settings. Keep credentials, backups and personal data out of Git.
 
@@ -29,7 +29,7 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-5. Open [LifeOS](http://localhost:3000/) and choose **Continue with Google** (or use the email + password sign-in, sign-up, and reset flow when `EMAIL_AUTH=true` and Supabase Email confirmation are enabled). The API verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider (`google`, or `email` only when `EMAIL_AUTH=true`) on every request. For open sign-up, allow new users in Supabase and make sure the Google OAuth audience permits the intended users. While Google is in testing mode, access can be limited to test accounts. Verify with two accounts that each sees only its own data. Confirm that edits reach **Saved** and appear on a second device.
+5. Open [LifeOS](http://localhost:3000/) and choose **Continue with Google** (or use the email + password sign-in, sign-up, and reset flow when `EMAIL_AUTH=true` and Supabase Email confirmation are enabled). The API verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed providers (`app_metadata.providers` / `app_metadata.provider`) on every request—allowing `google` (including email-first accounts that later linked Google so they are not locked out when `EMAIL_AUTH` is unset), and `email`-only accounts only when `EMAIL_AUTH=true`. On the client, `GET /api/auth/config` dynamically returns `{ emailAuth, multiUser }` with `Cache-Control: private, no-store` (no secrets or PII) so the sign-in UI stays aligned with server flags. For open sign-up, allow new users in Supabase and make sure the Google OAuth **External** audience permits the intended users (published **In production**, or added as test accounts while in Testing mode). Verify with two accounts that each sees only its own data. Confirm that edits reach **Saved** and appear on a second device.
 
 ## Settings, backups, cleanup & reminders
 
@@ -52,7 +52,14 @@ The app polls for changes about every ten seconds while idle. Pending edits live
 
 ## Security & architecture honesty
 
-- **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Every API request verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider (`google`, or `email` only when `EMAIL_AUTH=true`). Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations). See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
+- **Cloud storage & access control**: Each account's plan currently lives in a single PostgreSQL JSONB row protected by row-level security (`lifeos.owner_id`) and optimistic revision locking (`409` on stale writes). Every API request verifies the Supabase session, confirmed email (`email_confirmed_at`), and allowed provider identities via `app_metadata.providers` / `app_metadata.provider` (`google`, including email-first users who linked Google, or `email`-only strictly when `EMAIL_AUTH=true`). `user_metadata` is never trusted for identity or provider checks. Cloud rows are readable by the server runtime for schema validation and sync; only `.lifeos` backup files are encrypted client-side on your device (AES-256-GCM, PBKDF2-SHA256 with 600,000 iterations). See [database access & migration roadmap](prisma/README.md) for the planned per-record table migration.
+- **Linked-provider support & `/api/auth/config`**: Checking `app_metadata.providers` ensures email-first users who later link Google keep access even when `EMAIL_AUTH` is disabled. `GET /api/auth/config` exposes only `{ emailAuth, multiUser }` booleans (`Cache-Control: private, no-store`, zero PII or secrets) so the sign-in screen reflects server configuration dynamically.
+- **HTTP security headers**: `next.config.mjs` disables `X-Powered-By` and sets hardened headers on `/(.*)`:
+  - `Content-Security-Policy` with `default-src 'self'`, `base-uri 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `form-action 'self'`, scoped Google Identity / Supabase origins (plus the parsed `NEXT_PUBLIC_SUPABASE_URL` origin and WebSocket counterpart when configured), and AI provider endpoints (`'unsafe-eval'` is included in `script-src` only outside production).
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()`
 - **Transport security**: Production traffic relies on standard HTTPS/TLS provided by the host and browser. End-to-end hybrid ML-KEM post-quantum transport coverage across browser, CDN, application runtime and database connections has not been verified and is not claimed.
 
 ## Rate limiting, firewall & monitoring
@@ -138,6 +145,15 @@ GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on pu
 After approval, import the private repository as a Next.js project. Use Node.js 24 and `npm run build`, which generates Prisma Client before building Next.js. Use a stable HTTPS origin for production. Set `APP_ORIGIN` to that origin and configure the same site and exact root redirect in Supabase. Configure the project URL, publishable key and owner email in Vercel. Rebuild after changing public variables.
 
 Run `npx prisma migrate deploy` from a trusted administrative environment against the production database. Follow the [restricted role and account isolation instructions](prisma/README.md) before enabling `MULTI_USER=true`. Check migration history first if the database was provisioned outside Prisma. Use the restricted connection for `DATABASE_URL` on Vercel. If a direct URL is needed for client generation there, supply a direct connection with restricted privileges. Keep migration credentials separate. Use isolated databases and auth settings for previews.
+
+### Production multi-user checklist
+
+- Set `MULTI_USER=true` in the server environment (leave unset for single-user `OWNER_EMAIL` access).
+- Optionally set `EMAIL_AUTH=true` only after enabling the Supabase **Email** provider with email confirmation required; otherwise leave unset for Google-only sign-in (email-first accounts that link Google remain supported via `app_metadata.providers`).
+- Verify the Google OAuth consent screen uses an **External** audience published **In production** (not a Personal-use restricted client, which causes `Error 403: client_user_mismatch` for other users).
+- Connect `DATABASE_URL` using the restricted `lifeos_planner` role (`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`) with minimum table grants—never a superuser, service role, or table owner.
+- Confirm the runtime `assertRlsRoleSafe` check passes: in production multi-user mode on non-loopback origins, `lib/server/planner.ts` queries `pg_roles` and fails closed if the active role has `rolsuper` or `rolbypassrls` (or if the lookup fails). `ALLOW_UNRESTRICTED_DB_ROLE=true` exists only as an explicit, non-recommended escape hatch.
+- Verify `GET /api/auth/config` returns the expected `{ emailAuth, multiUser }` booleans with `Cache-Control: private, no-store`, and confirm responses carry `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Permissions-Policy`.
 
 After deployment, verify sign-in and a save on the canonical domain. On a supported browser, use **Install app** or **Add to Home Screen**. The standalone window still needs a network connection for authentication and sync.
 
