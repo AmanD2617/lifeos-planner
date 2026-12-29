@@ -16,6 +16,7 @@ import { usage } from '@/lib/storage';
 import { CleanupNotice } from './Cleanup';
 import { Connections } from './Connections';
 import { AiWorkspace, Focus, type AiSessionConfig } from './Focus';
+import { InstallAppButton } from './InstallApp';
 import { Jobs } from './Jobs';
 import { Landscape, Mark } from './Landscape';
 import { ReminderBanner } from './Reminders';
@@ -24,12 +25,12 @@ import { AddTask, TaskEditor, TaskRows, type TaskActions } from './TaskEditor';
 import { Button } from './ui/button';
 
 const tabs = [
-  { label: 'Daily plan', icon: LayoutGrid },
-  { label: 'Weekly plan', icon: CalendarRange },
-  { label: 'Goals', icon: Target },
-  { label: 'Jobs', icon: BriefcaseBusiness },
-  { label: 'AI', icon: Sparkles },
-  { label: 'Settings', icon: SettingsIcon },
+  { label: 'Daily plan', shortLabel: 'Today', icon: LayoutGrid },
+  { label: 'Weekly plan', shortLabel: 'Week', icon: CalendarRange },
+  { label: 'Goals', shortLabel: 'Goals', icon: Target },
+  { label: 'Jobs', shortLabel: 'Jobs', icon: BriefcaseBusiness },
+  { label: 'AI', shortLabel: 'AI', icon: Sparkles },
+  { label: 'Settings', shortLabel: 'Settings', icon: SettingsIcon },
 ];
 
 const symbols = [
@@ -129,13 +130,13 @@ function Checklist({
         <h2 className="heading"><ListChecks size={20} />Daily tasks</h2>
         <div className="flex gap-2 items-center flex-wrap">
           {legacy && (
-            <div className="bg-[#f3f0e7] border border-[#e5e1d6] rounded-xl p-1">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
               {(['Regular', 'Light'] as const).map(m => (
                 <button
                   key={m}
                   aria-pressed={m === mode}
                   onClick={() => update({ mode: m })}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg text-[#4c5f5a] aria-pressed:bg-[#fffefb] aria-pressed:text-[#14332f] aria-pressed:shadow-xs"
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors aria-pressed:bg-[var(--bg-surface)] aria-pressed:text-[var(--text-primary)] aria-pressed:shadow-xs"
                 >
                   {m}
                 </button>
@@ -150,11 +151,11 @@ function Checklist({
         {formatDuration(minutes)} planned · {count} {count === 1 ? 'task' : 'tasks'}
       </p>
       {!count && (
-        <p className="mt-5 text-sm text-[#546e67]">
+        <p className="mt-5 text-sm text-[var(--text-muted)]">
           Nothing planned yet. Add your first task for {formatDate(date)}.
         </p>
       )}
-      <div className="divide-y divide-[#ebe8df]">
+      <div className="divide-y divide-[var(--border-subtle)]">
         <TaskRows items={day.custom} date={date} actions={actions} />
         {list.map(item => {
           const Icon = symbols[item.id];
@@ -171,7 +172,7 @@ function Checklist({
                 <strong>{item.title}</strong>
                 <span className="block sub">{item.detail}</span>
               </span>
-              <span className="text-xs text-[#5d706b] tabular-nums">{item.minutes}m</span>
+              <span className="text-xs text-[var(--text-muted)] tabular-nums">{item.minutes}m</span>
             </label>
           );
         })}
@@ -210,21 +211,26 @@ function Overview({
       <section className="hero">
         <Landscape />
         <div className="relative">
-          <p className="kicker text-[#f4d593]">{formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-          <h1 className="mt-2 font-extrabold tracking-tight text-3xl sm:text-[40px]">
+          <p className="kicker text-[var(--accent)]">
+            {formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
+          <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-[38px]">
             {legacy ? 'Hello, Aman' : 'Your day'}
-            <span className="text-[#efc26b]">.</span>
-          </h1>
-          <p className="text-sm mt-2 text-[#dceae4]">
+            <span className="text-[var(--accent)]">.</span>
+          </h2>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
             {week >= 0 ? `Week ${week + 1} · ${weeks[week].title}` : 'Your daily plan'}
           </p>
-          <div className="max-w-[320px] mt-6">
-            <div className="flex justify-between text-sm font-medium tabular-nums">
+          <div className="mt-6 max-w-[340px]">
+            <div className="flex justify-between text-sm font-medium tabular-nums text-[var(--text-secondary)]">
               <span>{score.done} of {score.total} tasks complete</span>
-              <strong className="text-[#f7d894]">{score.percent}%</strong>
+              <strong className="font-bold text-[var(--accent)]">{score.percent}%</strong>
             </div>
-            <div className="mt-2 rounded-full bg-white/20 h-2">
-              <div className="rounded-full bg-[#efc26b] h-full transition-all" style={{ width: `${score.percent}%` }} />
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+              <div
+                className="h-full rounded-full bg-[var(--accent)] transition-all"
+                style={{ width: `${score.percent}%` }}
+              />
             </div>
           </div>
         </div>
@@ -252,14 +258,14 @@ function Overview({
             </button>
             <dl className="grid grid-cols-3 my-5 tabular-nums">
               {Object.entries({ Total: summary.total, Active: summary.active, Offers: summary.offers }).map(([label, n]) => (
-                <div key={label} className="flex flex-col-reverse border-l border-[#e6e2d8] pl-4 first:pl-0 first:border-none">
+                <div key={label} className="flex flex-col-reverse border-l border-[var(--border-subtle)] pl-4 first:pl-0 first:border-none">
                   <dt className="sub">{label}</dt>
-                  <dd className="text-2xl font-bold text-[#14332f]">{n}</dd>
+                  <dd className="text-2xl font-bold text-[var(--text-primary)]">{n}</dd>
                 </div>
               ))}
             </dl>
             <button
-              className="flex items-center gap-2 bg-[#faf1dd] border border-[#ecd9ae] text-[#7a4b0e] rounded-xl w-full text-[13px] font-semibold p-3 hover:bg-[#f5e7c7] transition-colors"
+              className="flex w-full items-center gap-2 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-[13px] font-semibold text-[var(--warning-text)] transition-colors hover:brightness-[0.98]"
               onClick={() => openJobs(true)}
             >
               <Bell size={16} />
@@ -273,7 +279,7 @@ function Overview({
               <div className="flex items-center gap-4 my-4">
                 <span aria-hidden className="book"><Mark /></span>
                 <div>
-                  <strong className="text-sm text-[#14332f]">Harry Potter</strong>
+                  <strong className="text-sm text-[var(--text-primary)]">Harry Potter</strong>
                   <p className="sub mt-1">{reading(date)}</p>
                 </div>
               </div>
@@ -337,11 +343,11 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
             <button
               key={d}
               onClick={() => open(d)}
-              className="flex items-center w-full text-sm gap-3 py-4 border-t border-[#ebe8df] hover:bg-[#faf8f3] transition-colors"
+              className="flex w-full items-center gap-3 rounded-lg border-t border-[var(--border-subtle)] px-2 py-4 text-sm text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               {formatDate(d, { dateStyle: 'medium' })}
               <span className="sub ml-auto tabular-nums">{score.done}/{score.total} tasks</span>
-              <ChevronRight size={16} />
+              <ChevronRight size={16} className="text-[var(--text-muted)]" />
             </button>
           );
         })}
@@ -352,8 +358,8 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
   return (
     <div className="grid gap-5">
       <section className="panel">
-        <p className="kicker text-[#356b61]">29 Dec 2026 – 31 Jan 2027</p>
-        <h2 className="mt-2 text-2xl font-bold text-[#14332f]">January goals</h2>
+        <p className="kicker text-[var(--accent)]">29 Dec 2026 – 31 Jan 2027</p>
+        <h2 className="mt-2 text-2xl font-bold text-[var(--text-primary)]">January goals</h2>
         <p className="sub mt-1">Days completed across your five-week plan</p>
         <div className="grid sm:grid-cols-2 gap-x-8 gap-y-5 mt-6">
           {tasks(dates[0]).map(({ title, id }) => {
@@ -364,11 +370,14 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
                 <span className={`tile hue${id}`}><Icon size={18} /></span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between text-sm tabular-nums">
-                    <strong>{title}</strong>
+                    <strong className="text-[var(--text-primary)]">{title}</strong>
                     <span className="sub">{count} / {dates.length}</span>
                   </div>
-                  <div className="bg-[#ebe7dc] rounded-full mt-2 h-2">
-                    <div className="bg-[#1b7a6b] h-full rounded-full" style={{ width: `${(100 * count) / dates.length}%` }} />
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent)] transition-all"
+                      style={{ width: `${(100 * count) / dates.length}%` }}
+                    />
                   </div>
                 </div>
               </div>
@@ -381,13 +390,17 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
         {books.map((book, i) => {
           const days = dates.filter(d => reading(d).includes(book));
           return (
-            <button key={book} className="flex items-center w-full gap-3 text-left mt-4 hover:underline" onClick={() => open(days[0])}>
+            <button
+              key={book}
+              className="mt-4 flex w-full items-center gap-3 rounded-lg p-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              onClick={() => open(days[0])}
+            >
               <span className="tile">{i + 1}</span>
               <span className="flex-1 text-sm font-semibold">
                 {book}
                 <span className="block sub">{formatDate(days[0])} – {formatDate(days[days.length - 1])}</span>
               </span>
-              <ChevronRight size={18} />
+              <ChevronRight size={18} className="text-[var(--text-muted)]" />
             </button>
           );
         })}
@@ -446,37 +459,37 @@ function Weekly({
         </div>
       </div>
 
-      <p className="kicker mt-6 text-[#356b61]">{formatDate(dates[0])} – {formatDate(dates[6], { dateStyle: 'medium' })}</p>
-      <h2 className="text-2xl font-bold text-[#14332f]">{week?.title ?? 'Your week'}</h2>
+      <p className="kicker mt-6 text-[var(--accent)]">{formatDate(dates[0])} – {formatDate(dates[6], { dateStyle: 'medium' })}</p>
+      <h2 className="text-2xl font-bold text-[var(--text-primary)]">{week?.title ?? 'Your week'}</h2>
       <p className="sub mt-2 mb-4 tabular-nums">
         {doneTasks} of {totalTasks} tasks complete · {formatDuration(plannedMins)} planned
       </p>
 
       {/* Weekly review summary strip */}
       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-5 tabular-nums">
-        <div className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] px-3.5 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#5b6c67]">Completed vs planned</dt>
-          <dd className="mt-1 text-base font-bold text-[#14332f]">
-            {formatDuration(doneMins)} <span className="text-xs font-medium text-[#5b6c67]">/ {formatDuration(plannedMins)}</span>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3.5 py-3">
+          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Completed vs planned</dt>
+          <dd className="mt-1 text-base font-bold text-[var(--text-primary)]">
+            {formatDuration(doneMins)} <span className="text-xs font-medium text-[var(--text-muted)]">/ {formatDuration(plannedMins)}</span>
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] px-3.5 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#5b6c67]">Tasks &amp; rollover</dt>
-          <dd className="mt-1 text-base font-bold text-[#14332f]">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3.5 py-3">
+          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Tasks &amp; rollover</dt>
+          <dd className="mt-1 text-base font-bold text-[var(--text-primary)]">
             {doneTasks} done · {remainingTasks} left
-            {rolloverTasks > 0 && <span className="block text-xs font-medium text-[#8a5514]">{rolloverTasks} from earlier days</span>}
+            {rolloverTasks > 0 && <span className="block text-xs font-medium text-[var(--warning-text)]">{rolloverTasks} from earlier days</span>}
           </dd>
         </div>
-        <div className="rounded-xl border border-[#e5e1d6] bg-[#f8f6f0] px-3.5 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#5b6c67]">Follow-ups due</dt>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3.5 py-3">
+          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Follow-ups due</dt>
           <dd className="mt-1">
             <button
               type="button"
               onClick={openJobs}
-              className="flex w-full items-center justify-between text-left text-base font-bold text-[#14332f] transition-colors hover:text-[#115c52]"
+              className="flex w-full items-center justify-between text-left text-base font-bold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
             >
               <span>{dueFollowUps} due</span>
-              <ChevronRight size={15} className="text-[#5b6c67]" aria-hidden />
+              <ChevronRight size={15} className="text-[var(--text-muted)]" aria-hidden />
             </button>
           </dd>
         </div>
@@ -489,8 +502,8 @@ function Weekly({
         Nidanos: week.agency,
         Blog: week.blog,
       }).map(([label, text]) => (
-        <p key={label} className="mb-3 text-sm sm:flex">
-          <strong className="block w-28 shrink-0 text-[#14332f]">{label}</strong>
+        <p key={label} className="mb-3 text-sm text-[var(--text-secondary)] sm:flex">
+          <strong className="block w-28 shrink-0 text-[var(--text-primary)]">{label}</strong>
           {text}
         </p>
       ))}
@@ -499,14 +512,17 @@ function Weekly({
         const score = scores[i];
         const problem = week?.problems[(Date.parse(d) - Date.parse(week.start)) / 86400000];
         return (
-          <div key={d} className="border-t border-[#ebe8df]">
-            <button onClick={() => open(d)} className="w-full text-left py-4 flex items-center gap-3 text-sm hover:bg-[#faf8f3] transition-colors">
+          <div key={d} className="border-t border-[var(--border-subtle)]">
+            <button
+              onClick={() => open(d)}
+              className="flex w-full items-center gap-3 rounded-lg px-2 py-4 text-left text-sm transition-colors hover:bg-[var(--bg-hover)]"
+            >
               <span className="sub w-12 shrink-0 tabular-nums">{formatDate(d)}</span>
-              <strong className="flex-1 min-w-0 text-[#14332f]">{problem ?? formatDate(d, { weekday: 'long' })}</strong>
+              <strong className="flex-1 min-w-0 text-[var(--text-primary)]">{problem ?? formatDate(d, { weekday: 'long' })}</strong>
               <span className="sub tabular-nums">{score.done}/{score.total} tasks</span>
-              <ChevronRight size={16} />
+              <ChevronRight size={16} className="text-[var(--text-muted)]" />
             </button>
-            <div className="sm:pl-[60px] divide-y divide-[#ebe8df]">
+            <div className="divide-y divide-[var(--border-subtle)] sm:pl-[60px]">
               <TaskRows date={d} items={plan.days[d]?.custom} actions={actions} />
             </div>
           </div>
@@ -571,44 +587,55 @@ export default function Dashboard({
       <aside className="sidebar">
         <div className="brand"><Mark />LifeOS</div>
         <nav aria-label="Planner">
-          {tabs.map(({ label, icon: Icon }, i) => (
+          {tabs.map(({ label, shortLabel, icon: Icon }, i) => (
             <button
               key={i}
               type="button"
               data-testid={i === 3 ? 'jobs-tab' : undefined}
+              aria-label={label}
               title={i === 5 && storageAlert ? `Settings (${Math.round(planUsage.percent)}% storage used)` : undefined}
               onClick={() => navigate(i)}
               aria-current={tab === i ? 'page' : undefined}
             >
               <Icon size={20} aria-hidden />
-              <span className="nav-label">{label}</span>
+              <span className="nav-label-full" aria-hidden="true">{label}</span>
+              <span className="nav-label-short" aria-hidden="true">{shortLabel}</span>
               {i === 5 && storageAlert && (
                 <span
                   aria-hidden="true"
                   className={`absolute top-1.5 right-1.5 lg:static lg:ml-auto size-2 rounded-full ${
-                    planUsage.percent >= 85 ? 'bg-[#f87171]' : 'bg-[#efc46d]'
+                    planUsage.percent >= 85 ? 'bg-[var(--danger)]' : 'bg-[var(--accent)]'
                   }`}
                 />
               )}
             </button>
           ))}
         </nav>
-        <div className="account">
-          <span className="avatar">{legacy ? 'A' : email.slice(0, 1).toUpperCase()}</span>
-          <div className="min-w-0">
-            <strong>{legacy ? 'Aman' : 'My account'}</strong>
-            <div className="truncate text-xs text-[#bdd1ca]" title={email}>{email}</div>
+        <button
+          type="button"
+          className="account"
+          onClick={() => navigate(5)}
+          aria-label="Account and workspace settings"
+        >
+          <span className="avatar" aria-hidden="true">{legacy ? 'A' : email.slice(0, 1).toUpperCase()}</span>
+          <div className="min-w-0 flex-1">
+            <strong className="block truncate text-[var(--text-primary)]">{legacy ? 'Aman' : 'My account'}</strong>
+            <div className="truncate text-xs text-[var(--text-muted)]" title={email}>{email}</div>
           </div>
-        </div>
+          <ChevronRight size={15} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+        </button>
       </aside>
       <main className="content">
-        <header className="bar">
+        <header className="bar flex-wrap lg:flex-nowrap">
           <div className="brand"><Mark />LifeOS</div>
-          <h1 className="hidden lg:block text-2xl font-extrabold text-[#14332f]">{tabs[tab].label}</h1>
+          <h1 className="order-6 w-full pt-1 text-xl font-extrabold tracking-tight text-[var(--text-primary)] lg:order-none lg:w-auto lg:pt-0 lg:text-2xl">
+            {tabs[tab].label}
+          </h1>
           <span className="sync" role="status">
             <Cloud size={15} className="shrink-0" />
             {status}
           </span>
+          <InstallAppButton />
           <button
             type="button"
             className="action"
@@ -676,6 +703,10 @@ export default function Dashboard({
         ) : tab === 5 ? (
           <Settings
             accountKey={email}
+            email={email}
+            date={date}
+            legacy={legacy}
+            signOut={signOut}
             plan={plan}
             change={change}
             download={download}
