@@ -18,13 +18,23 @@ const job = z.strictObject({
   note: text(16_000),
 });
 
+const personalTask = z.strictObject({
+  id: z.uuid(),
+  title: z.string().trim().pipe(text(200)).refine(value => value.length > 0),
+  minutes: z.int().min(1).max(1440),
+  done: z.boolean(),
+});
+
 const day = z.object({
+  custom: z.array(personalTask).max(100).refine(tasks =>
+    new Set(tasks.map(task => task.id.toLowerCase())).size === tasks.length
+  ).optional(),
   memo: text(16_000).optional(),
   mode: z.enum(['Regular', 'Light']).optional(),
   pages: text(256).optional(),
 }).catchall(z.boolean()).refine(value =>
   Object.keys(value).every(key =>
-    ['memo', 'mode', 'pages'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
+    ['memo', 'mode', 'pages', 'custom'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
   )
 );
 
@@ -37,4 +47,6 @@ export const planSchema = z.object({
 export const snapshotSchema = z.strictObject({
   revision: z.int().min(0).max(2_147_483_646),
   data: planSchema,
-});
+  // A round-tripped GET may include template metadata. Never persist it from a write.
+  legacy: z.boolean().optional(),
+}).transform(({ revision, data }) => ({ revision, data }));

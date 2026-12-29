@@ -43,7 +43,11 @@ export class ApiError extends Error {
 
 type RequestPlan = (write?: Snapshot) => Promise<Snapshot>;
 
-export function planRequest(token: () => Promise<string>, signal: AbortSignal): RequestPlan {
+export function planRequest(
+  token: () => Promise<string>,
+  signal: AbortSignal,
+  onTemplate?: (legacy: boolean) => void,
+): RequestPlan {
   return async write => {
     const body = write && JSON.stringify(write);
     if (body && new Blob([body]).size > maxBodyBytes) throw new ApiError(413);
@@ -60,7 +64,11 @@ export function planRequest(token: () => Promise<string>, signal: AbortSignal): 
     if (!response.ok) throw new ApiError(response.status);
     const result = await response.json();
     const revision = z.number().int().nonnegative().parse(result.revision);
-    return { revision, data: write ? write.data : planSchema.parse(result.data) };
+    if (write) return { revision, data: write.data };
+    const data = planSchema.parse(result.data);
+    // Template selection belongs to the verified account, never the imported plan.
+    if (!signal.aborted) onTemplate?.(result.legacy === true);
+    return { revision, data };
   };
 }
 
