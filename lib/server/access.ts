@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const ownerSchema = z.object({
+const googleUser = z.object({
   id: z.uuid(),
   aud: z.literal('authenticated'),
   role: z.literal('authenticated'),
@@ -11,11 +11,17 @@ const ownerSchema = z.object({
 });
 
 // Accept only user data obtained from Supabase Auth's getUser(token).
+export function plannerAccount(user: unknown, ownerEmail: string, multiUser?: string) {
+  const result = googleUser.safeParse(user);
+  if (!result.success || !ownerEmail.trim()) return null;
+  const legacy = result.data.email.toLowerCase() === ownerEmail.trim().toLowerCase();
+  if (!legacy && multiUser !== 'true') return null;
+  // The configured email selects the original roadmap. It never selects a row.
+  return { ownerId: result.data.id, legacy };
+}
+
 export function ownerIdFor(user: unknown, ownerEmail: string) {
-  const result = ownerSchema.safeParse(user);
-  return result.success && result.data.email.toLowerCase() === ownerEmail.trim().toLowerCase()
-    ? result.data.id
-    : null;
+  return plannerAccount(user, ownerEmail)?.ownerId ?? null;
 }
 
 export function sameOrigin(origin: string | null, configured: string | undefined) {
