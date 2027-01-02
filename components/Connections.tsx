@@ -1,11 +1,14 @@
 'use client';
 
-import {useEffect, useRef, useState} from 'react';
-import {CalendarPlus, Download, Link2, Mail, RefreshCw, Unplug} from 'lucide-react';
+import {createContext, useContext, useEffect, useRef, useState} from 'react';
+import {CalendarPlus, Check, Copy, Download, KeyRound, Link2, Mail, RefreshCw, Trash2, Unplug} from 'lucide-react';
+import type {CaptureTokenStatus} from '@/lib/capture';
+import {ApiError} from '@/lib/client';
 import {channels, cutoff, stages, type Job, type Plan} from '@/lib/contract';
 import {
   addEvent,
   calendarFile,
+  captureTokenRequest,
   consent,
   extractJob,
   loadCalendar,
@@ -15,6 +18,8 @@ import {
 } from '@/lib/connections';
 import {Button} from './ui/button';
 import {Modal} from './ui/dialog';
+
+export const CaptureAuthContext = createContext<(() => Promise<string>) | null>(null);
 
 type Section = 'gmail' | 'calendar';
 type GoogleOAuthWindow = Window & {
@@ -29,6 +34,231 @@ function localTimeZone() {
   } catch {
     return 'Local time';
   }
+}
+
+function formatTokenDate(value: string | null): string {
+  if (!value) return '';
+  try {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return '';
+    return parsed.toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function captureTokenErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401 || error.status === 403) {
+      return 'Your session expired or cannot manage add-on tokens. Sign in again and retry.';
+    }
+    if (error.status === 429) {
+      return error.retryAfterSec
+        ? `Too many requests. Please wait ${error.retryAfterSec}s and try again.`
+        : 'Too many requests. Please wait a moment and try again.';
+    }
+  }
+  return fallback;
+}
+
+function CaptureTokenSection({getAccessToken}: {getAccessToken: () => Promise<string>}) {
+  const [status, setStatus] = useState<CaptureTokenStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<'rotate' | 'revoke' | null>(null);
+  const [revealedToken, setRevealedToken] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const actionControllerRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    captureTokenRequest(getAccessToken, controller.signal)
+      .status()
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setStatus(result);
+        setLoading(false);
+      })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        setError(captureTokenErrorMessage(err, 'Could not check add-on token status. Try again in a moment.'));
+        setLoading(false);
+      });
+    return () => {
+      controller.abort();
+      actionControllerRef.current?.abort();
+      actionControllerRef.current = null;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [getAccessToken]);
+
+  const rotateToken = async () => {
+    if (busy) return;
+    actionControllerRef.current?.abort();
+    const controller = new AbortController();
+    actionControllerRef.current = controller;
+    setBusy('rotate');
+    setError('');
+    setMessage('');
+    setCopied(false);
+    try {
+      const created = await captureTokenRequest(getAccessToken, controller.signal).rotate();
+      if (controller.signal.aborted) return;
+      setStatus({configured: true, createdAt: created.createdAt});
+      setRevealedToken(created.token);
+      setMessage('Add-on token created. Copy it now before closing this window.');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(captureTokenErrorMessage(err, 'Could not generate an add-on token. Check your connection and try again.'));
+    } finally {
+      if (actionControllerRef.current === controller) {
+        actionControllerRef.current = null;
+        setBusy(null);
+      }
+    }
+  };
+
+  const revokeToken = async () => {
+    if (busy || !status?.configured) return;
+    if (!window.confirm('Revoke your Gmail add-on token? Existing add-on copies will stop syncing until you paste a new token.')) {
+      return;
+    }
+    actionControllerRef.current?.abort();
+    const controller = new AbortController();
+    actionControllerRef.current = controller;
+    setBusy('revoke');
+    setError('');
+    setMessage('');
+    setCopied(false);
+    try {
+      await captureTokenRequest(getAccessToken, controller.signal).revoke();
+      if (controller.signal.aborted) return;
+      setStatus({configured: false, createdAt: null});
+      setRevealedToken('');
+      setMessage('Add-on token revoked.');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(captureTokenErrorMessage(err, 'Could not revoke the add-on token. Check your connection and try again.'));
+    } finally {
+      if (actionControllerRef.current === controller) {
+        actionControllerRef.current = null;
+        setBusy(null);
+      }
+    }
+  };
+
+  const copyToken = async () => {
+    if (!revealedToken) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(revealedToken);
+      setCopied(true);
+      setError('');
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    } catch {
+      setError('Could not copy automatically. Select the token field and copy it manually.');
+    }
+  };
+
+  const configuredDate = formatTokenDate(status?.createdAt ?? null);
+
+  return (
+    <section
+      aria-label="1-click Gmail add-on and auto-sync token"
+      className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-3.5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-0.5">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+            <KeyRound size={14} aria-hidden />
+            1-click Gmail add-on &amp; auto-sync token
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {loading
+              ? 'Checking token status…'
+              : status?.configured
+                ? configuredDate
+                  ? `Active token configured · created ${configuredDate}`
+                  : 'Active token configured'
+                : 'No add-on token yet'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="small"
+            disabled={loading || busy !== null}
+            onClick={rotateToken}
+          >
+            <RefreshCw size={14} aria-hidden />
+            {busy === 'rotate'
+              ? 'Generating…'
+              : status?.configured
+                ? 'Rotate token'
+                : 'Generate add-on token'}
+          </Button>
+          {status?.configured && (
+            <Button
+              type="button"
+              size="small"
+              variant="outline"
+              disabled={loading || busy !== null}
+              onClick={revokeToken}
+            >
+              <Trash2 size={14} aria-hidden />
+              {busy === 'revoke' ? 'Revoking…' : 'Revoke token'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {revealedToken && (
+        <div className="space-y-2 rounded-lg border border-[var(--accent-border)] bg-[var(--bg-surface)] p-3">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              type="text"
+              readOnly
+              value={revealedToken}
+              aria-label="Generated Gmail add-on token"
+              onFocus={e => e.currentTarget.select()}
+              className="field min-w-0 flex-1 font-mono text-xs"
+            />
+            <Button type="button" size="small" variant="outline" onClick={copyToken}>
+              {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+              {copied ? 'Copied' : 'Copy token'}
+            </Button>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            Shown once. Paste this token into the LifeOS Capture Gmail add-on Settings to enable 1-click saving and
+            automatic sync.
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-2 text-xs text-[var(--danger-text)]">
+          {error}
+        </p>
+      )}
+      {message && !error && (
+        <p role="status" className="rounded-lg border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-2 text-xs text-[var(--success-text)]">
+          {message}
+        </p>
+      )}
+    </section>
+  );
 }
 
 type ConnectionsControllerProps = {
@@ -300,6 +530,7 @@ function ConnectionsModal({
   setSection: (next: Section) => void;
   ctrl: ReturnType<typeof useConnectionsController>;
 }) {
+  const getAccessToken = useContext(CaptureAuthContext);
   return (
     <Modal title="Connections" close={ctrl.close}>
       <div className="space-y-4 text-[var(--text-primary)]">
@@ -355,6 +586,8 @@ function ConnectionsModal({
               </p>
             </details>
           </div>
+
+          {getAccessToken && <CaptureTokenSection getAccessToken={getAccessToken} />}
 
           {!ctrl.draft && <div className="space-y-3">
             <label className="block text-[var(--text-primary)]">

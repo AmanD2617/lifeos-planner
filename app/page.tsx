@@ -1,8 +1,9 @@
 "use client";
 
-import { type FormEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { ArrowRight, LockKeyhole } from "lucide-react";
+import { CaptureAuthContext } from "@/components/Connections";
 import Dashboard from "@/components/Dashboard";
 import { ScheduleSession } from "@/components/ScheduleEditor";
 import { Landscape, Mark } from "@/components/Landscape";
@@ -357,6 +358,13 @@ function Workspace({ session, recoverRef, signedOut }: {
   const [scheduleDirty, setScheduleDirty] = useState(false);
   const [error, setError] = useState("");
 
+  const getAccessToken = useCallback(async () => {
+    const { data } = await supabase().auth.getSession();
+    if (!data.session) throw new ApiError(401);
+    if (data.session.user.id !== id) throw new ApiError(403);
+    return data.session.access_token;
+  }, [id]);
+
   // Supabase can announce session loss while a save is still in flight,
   // before its HTTP 401. Keep only this workspace's in-memory draft available.
   const activeSync = state?.sync;
@@ -453,46 +461,48 @@ function Workspace({ session, recoverRef, signedOut }: {
   const download = () => downloadBackup(plan);
   return (
     <ScheduleSession.Provider value={{ expired: denied?.status === 401, setDirty: setScheduleDirty }}>
-      {view.conflict && (
-        <div
-          role="alert"
-          className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-[var(--warning-border)] bg-[var(--warning-bg)] p-4 text-sm text-[var(--warning-text)]"
-        >
-          The cloud plan changed. Save a copy of this version before reloading.
-          <button className="font-bold underline" onClick={download}>Download copy</button>
-          <button
-            className="font-bold underline"
-            onClick={() => {
-              if (window.confirm("Discard local changes and load the latest cloud plan?")) void sync.reload();
-            }}
+      <CaptureAuthContext.Provider value={getAccessToken}>
+        {view.conflict && (
+          <div
+            role="alert"
+            className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-[var(--warning-border)] bg-[var(--warning-bg)] p-4 text-sm text-[var(--warning-text)]"
           >
-            Reload cloud plan
-          </button>
+            The cloud plan changed. Save a copy of this version before reloading.
+            <button className="font-bold underline" onClick={download}>Download copy</button>
+            <button
+              className="font-bold underline"
+              onClick={() => {
+                if (window.confirm("Discard local changes and load the latest cloud plan?")) void sync.reload();
+              }}
+            >
+              Reload cloud plan
+            </button>
+          </div>
+        )}
+        <div inert={view.importing}>
+          <Dashboard
+            legacy={legacy}
+            plan={plan}
+            change={next => sync.change(next, plan)}
+            signOut={signOut}
+            download={download}
+            restore={sync.restore}
+            email={session.user.email ?? ""}
+            authProvider={typeof session.user.app_metadata?.provider === "string" ? session.user.app_metadata.provider : undefined}
+            status={error || view.status}
+            conflict={!!view.conflict}
+            unsaved={!!view.unsaved}
+            commitRestore={async (incoming, base) => {
+              if (base.schedule?.length && !window.confirm(
+                incoming.schedule?.length
+                  ? "Replace your recurring schedule and its history with the backup?"
+                  : "This backup has no recurring schedule. Remove your current schedule and its history?",
+              )) return false;
+              return sync.applyRestore(incoming, base);
+            }}
+          />
         </div>
-      )}
-      <div inert={view.importing}>
-        <Dashboard
-          legacy={legacy}
-          plan={plan}
-          change={next => sync.change(next, plan)}
-          signOut={signOut}
-          download={download}
-          restore={sync.restore}
-          email={session.user.email ?? ""}
-          authProvider={typeof session.user.app_metadata?.provider === "string" ? session.user.app_metadata.provider : undefined}
-          status={error || view.status}
-          conflict={!!view.conflict}
-          unsaved={!!view.unsaved}
-          commitRestore={async (incoming, base) => {
-            if (base.schedule?.length && !window.confirm(
-              incoming.schedule?.length
-                ? "Replace your recurring schedule and its history with the backup?"
-                : "This backup has no recurring schedule. Remove your current schedule and its history?",
-            )) return false;
-            return sync.applyRestore(incoming, base);
-          }}
-        />
-      </div>
+      </CaptureAuthContext.Provider>
     </ScheduleSession.Provider>
   );
 }

@@ -1,20 +1,65 @@
 import {z} from 'zod';
-import {cutoff, stages, type Job} from './contract';
+import {
+  CAPTURE_TOKEN_ENDPOINT,
+  extractJobFromEmail,
+  type CaptureTokenCreated,
+  type CaptureTokenStatus,
+} from './capture';
+import {ApiError, parseRetryAfter} from './client';
+import {type Job} from './contract';
+
+const captureTokenStatusSchema=z.object({
+  configured:z.boolean(),
+  createdAt:z.string().nullable(),
+});
+
+const captureTokenCreatedSchema=z.object({
+  token:z.string().min(1),
+  createdAt:z.string(),
+});
+
+async function throwCaptureApiError(response:Response):Promise<never> {
+  const retryAfterSec=parseRetryAfter(response.headers?.get?.('Retry-After'));
+  let code:string|undefined;
+  try {
+    const payload=await response.json();
+    if(payload&&typeof payload==='object'&&typeof payload.code==='string'&&/^[a-z0-9_]{1,64}$/.test(payload.code)) {
+      code=payload.code;
+    }
+  } catch {
+    // Non-JSON error bodies still map cleanly to status and Retry-After.
+  }
+  throw new ApiError(response.status,{code,retryAfterSec});
+}
+
+export function captureTokenRequest(getToken:()=>Promise<string>,signal:AbortSignal) {
+  const send=async(method:'GET'|'POST'|'DELETE'):Promise<Response>=>{
+    const response=await fetch(CAPTURE_TOKEN_ENDPOINT,{
+      method,
+      cache:'no-store',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
+      headers:{Authorization:'Bearer '+await getToken()},
+    });
+    if(!response.ok)await throwCaptureApiError(response);
+    return response;
+  };
+  return {
+    async status():Promise<CaptureTokenStatus> {
+      const response=await send('GET');
+      return captureTokenStatusSchema.parse(await response.json());
+    },
+    async rotate():Promise<CaptureTokenCreated> {
+      const response=await send('POST');
+      return captureTokenCreatedSchema.parse(await response.json());
+    },
+    async revoke():Promise<void> {
+      await send('DELETE');
+    },
+  };
+}
 
 export function extractJob(text:string):Job {
-  const sample=text.slice(0,12000);
-  const field=(name:string)=>sample.match(new RegExp('^(?:'+name+'):[ \\t]*([^\\r\\n]+)','im'))?.[1].trim().slice(0,256)??'';
-  const title=sample.match(/(?:applying for|application for|interview for)\s+(?:the )?([^\r\n]{1,160}?)\s+(?:at|with)\s+([^\r\n.!?]{1,160})/i);
-  const date=(name:string)=>{
-    const value=field(name);
-    return z.iso.date().safeParse(value).success?value:'';
-  };
-  const applied=date('Applied|Application date');
-  const stage=stages.find(s=>s.toLowerCase()===field('Stage').toLowerCase())??
-    (/\binterview\b/i.test(sample)?'Interview':/\bassessment\b/i.test(sample)?'Assessment':
-      /thank(?:s| you) for applying|received your application/i.test(sample)?'Applied':'Verify');
-  return {company:field('Company|Employer')||title?.[2].trim()||'',role:field('Role|Position')||title?.[1].trim()||'',
-    stage,applied:applied>=cutoff?applied:'',next:date('Next|Interview date|Follow-up'),channel:'Unknown',note:''};
+  return extractJobFromEmail('',text);
 }
 
 export function matches(jobs:Job[],draft:Job){

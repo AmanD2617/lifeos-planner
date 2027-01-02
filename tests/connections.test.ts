@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractJob,matches,mergeJob,calendarFile,makeEvent,eventId,addEvent} from '../lib/connections';
+import {ApiError} from '../lib/client';
+import {extractJob,matches,mergeJob,calendarFile,makeEvent,eventId,addEvent,captureTokenRequest} from '../lib/connections';
 
 test('only allowlisted job fields survive paste, dates are checked and duplicates retain notes',()=>{
   const job=extractJob('Thanks for applying for Data Analyst at QA Labs.\nApplied: 2026-12-21\nprivate link');
@@ -70,6 +71,82 @@ test('extractJob handles Assessment stage, Follow-up header and rejects pre-cuto
   assert.equal(parsed.next,'2027-01-15');
   assert.throws(()=>makeEvent('Focus\x07Block','2027-01-01T10:00',30));
   assert.throws(()=>makeEvent('Focus','2027-01-01T10:00',1441));
+});
+
+test('extractJob delegates to extractJobFromEmail for structured campus placement tables',()=>{
+  const parsed=extractJob(
+    'Dear Students,\nCompany\nCloudKeeper\nRole: DevOps\nStatus: Resume Shortlisting\nCareer Development Cell',
+  );
+  assert.equal(parsed.company,'CloudKeeper');
+  assert.equal(parsed.role,'DevOps');
+  assert.equal(parsed.channel,'On-campus');
+  assert.equal(parsed.stage,'Processing');
+});
+
+test('captureTokenRequest sends exact GET/POST/DELETE requests with Bearer auth and no-store',async t=>{
+  const recorded:Array<{url:string;method?:string;cache?:RequestCache;auth?:string|null}>=[];
+  t.mock.method(globalThis,'fetch',async(input:string|URL|Request,init?:RequestInit)=>{
+    const headers=new Headers(init?.headers);
+    recorded.push({
+      url:String(input),
+      method:init?.method,
+      cache:init?.cache,
+      auth:headers.get('Authorization'),
+    });
+    if(init?.method==='GET')return Response.json({configured:true,createdAt:'2027-01-02T10:00:00.000Z'});
+    if(init?.method==='POST')return Response.json({token:'lifeos_cap_'+'A'.repeat(43),createdAt:'2027-01-02T11:00:00.000Z'});
+    return new Response(null,{status:204});
+  });
+
+  const api=captureTokenRequest(async()=>'session-jwt-123',new AbortController().signal);
+  const status=await api.status();
+  assert.deepEqual(status,{configured:true,createdAt:'2027-01-02T10:00:00.000Z'});
+
+  const created=await api.rotate();
+  assert.equal(created.token,'lifeos_cap_'+'A'.repeat(43));
+  assert.equal(created.createdAt,'2027-01-02T11:00:00.000Z');
+
+  await api.revoke();
+
+  assert.deepEqual(recorded,[
+    {url:'/api/capture/token',method:'GET',cache:'no-store',auth:'Bearer session-jwt-123'},
+    {url:'/api/capture/token',method:'POST',cache:'no-store',auth:'Bearer session-jwt-123'},
+    {url:'/api/capture/token',method:'DELETE',cache:'no-store',auth:'Bearer session-jwt-123'},
+  ]);
+});
+
+test('captureTokenRequest maps non-OK responses to ApiError with code and Retry-After',async t=>{
+  let call=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+    call+=1;
+    if(call===1){
+      return new Response(JSON.stringify({error:'Unauthorized',code:'session_expired'}),{
+        status:401,
+        headers:{'Content-Type':'application/json'},
+      });
+    }
+    if(call===2){
+      return new Response(JSON.stringify({error:'Rate limited',code:'rate_limited'}),{
+        status:429,
+        headers:{'Content-Type':'application/json','Retry-After':'15'},
+      });
+    }
+    return new Response('Internal Error',{status:500});
+  });
+
+  const api=captureTokenRequest(async()=>'session-jwt-123',new AbortController().signal);
+  await assert.rejects(
+    ()=>api.status(),
+    (err:unknown)=>err instanceof ApiError&&err.status===401&&err.code==='session_expired',
+  );
+  await assert.rejects(
+    ()=>api.rotate(),
+    (err:unknown)=>err instanceof ApiError&&err.status===429&&err.code==='rate_limited'&&err.retryAfterSec===15,
+  );
+  await assert.rejects(
+    ()=>api.revoke(),
+    (err:unknown)=>err instanceof ApiError&&err.status===500&&err.code===undefined,
+  );
 });
 
 
