@@ -2,6 +2,14 @@
 
 LifeOS is a personal planner built with Next.js, TypeScript, Tailwind, Radix UI, Supabase Auth and Prisma 6. Each verified account (Google Sign-In, or optional verified email + password when `EMAIL_AUTH=true`) has a private plan. Add, edit, complete and remove tasks from daily and weekly views, focus your day with **Plan my day** or the full-page **AI** view, track applications and a personal **Reading list**, switch between adaptive **Light (Warm Stone & Terracotta)** and **Dark (Obsidian & Amber)** themes, install LifeOS as a standalone **PWA**, and manage account, integrations, backups, cleanup and privacy inside the redesigned full-page **Settings** workspace. The original owner also keeps the existing study roadmap.
 
+## Recurring schedules
+
+In **Daily plan**, select a date and choose **Edit schedule**. Use **Add block** to set the days, start time, duration and details. Save the full week together. Changes start on the selected date or today, whichever is later, and last until the next saved version. An empty schedule retires the previous blocks. Earlier days keep their original plan.
+
+**Light** uses the focus blocks checked in the editor. Set optional shorter minutes, position and details per block. The first included start anchors the session. A ten-minute break follows the first block when there are at least two. The session can span up to three hours. Personal one-off tasks stay visible and count separately in either mode. Timed routines, breaks and untimed notes do not count toward focus. Each day remembers its own mode and shared completions.
+
+Schedules and progress live in the authenticated planner and its backups. Refresh older tabs before editing. If a save conflicts, download the draft before reloading. A schedule-only draft is for reference while re-entering edits. Restoring a whole-plan backup replaces the cloud plan.
+
 ## Run locally
 
 Use Node.js 24 with npm, a Supabase project, a Google OAuth web client and a private PostgreSQL database. A Supabase-hosted database works. Run `npm ci` from the project root.
