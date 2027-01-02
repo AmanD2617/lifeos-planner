@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { channels, cutoff, readingKinds, readingStatuses, stages } from '../contract';
 import { isSafeReadingUrl, readingLimit } from '../reading';
+import { scheduleSchema } from '../schedule';
 
 export const maxBodyBytes = 4 * 1024 * 1024;
 const text = (limit: number) =>
@@ -31,6 +32,7 @@ const personalTask = z.strictObject({
 }).refine(task => task.done || task.completedAt === undefined);
 
 const day = z.object({
+  scheduleDone: z.array(z.uuid().toLowerCase()).refine(ids => new Set(ids).size === ids.length).optional(),
   custom: z.array(personalTask).max(100).refine(tasks =>
     new Set(tasks.map(task => task.id.toLowerCase())).size === tasks.length
   ).optional(),
@@ -41,7 +43,7 @@ const day = z.object({
   pages: text(256).optional(),
 }).catchall(z.boolean()).refine(value =>
   Object.keys(value).every(key =>
-    ['memo', 'mode', 'pages', 'custom', 'archivedDone', 'archivedMinutes'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
+    ['memo', 'mode', 'pages', 'custom', 'archivedDone', 'archivedMinutes', 'scheduleDone'].includes(key) || /^(0|[1-9]\d{0,5})$/.test(key)
   )
 );
 
@@ -63,6 +65,7 @@ const readingItem = z.strictObject({
 
 // Legacy backups may include unrelated flags. Only retain actual planner fields.
 export const planSchema = z.object({
+  schedule: scheduleSchema.optional(),
   jobs: z.array(job),
   days: z.record(z.iso.date(), day),
   cleanup: z.enum(['keep','ask','auto']).optional(),

@@ -1,4 +1,5 @@
 import type {Day, Job, PersonalTask, Plan} from './contract';
+import {scheduleAt, scheduleRows} from './schedule';
 
 export function dateKey(date: Date) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
@@ -115,18 +116,29 @@ export function tasks(key:string, mode:Day['mode']='Regular') {
   return light?list.filter(item=>[0,1,2,7,8].includes(item.id)):list;
 }
 
-export function progress(key:string,day:Day={},legacy=true) {
-  const list=legacy?tasks(key,day.mode):[];
-  const personal=day.custom??[];
+// Numeric completions belong exclusively to the original presets. Even an
+// empty edition overrides those presets from its effective date onward.
+function focusTasks(key:string, day:Day, legacy:boolean, plan?:Plan) {
+  const preset = plan && scheduleAt(plan,key)
+    ? scheduleRows(plan,key,day).filter(row => row.kind === 'focus')
+    : legacy ? tasks(key,day.mode).map(task => ({...task, done:!!day[task.id]})) : [];
+  return [...preset,...(day.custom??[])];
+}
+
+export function progress(key:string,day:Day={},legacy=true,plan?:Plan) {
+  const list=focusTasks(key,day,legacy,plan);
   const archived=day.archivedDone??0;
-  const total=list.length+personal.length+archived;
-  const done=list.filter(item=>day[item.id]).length+personal.filter(item=>item.done).length+archived;
+  const total=list.length+archived;
+  const done=list.filter(item=>item.done).length+archived;
   return {done,total,percent:total?Math.round(100*done/total):0};
 }
 
-export function plannedMinutes(key:string,day:Day={},legacy=true) {
-  const preset=legacy?tasks(key,day.mode):[];
-  return [...preset,...(day.custom??[])].reduce((n,t)=>n+t.minutes,day.archivedMinutes??0);
+export function plannedMinutes(key:string,day:Day={},legacy=true,plan?:Plan) {
+  return focusTasks(key,day,legacy,plan).reduce((n,t)=>n+t.minutes,day.archivedMinutes??0);
+}
+
+export function completedMinutes(key:string,day:Day={},legacy=true,plan?:Plan) {
+  return focusTasks(key,day,legacy,plan).reduce((n,t)=>n+(t.done?t.minutes:0),day.archivedMinutes??0);
 }
 
 export type TaskSelection={date:string;original?:PersonalTask};
