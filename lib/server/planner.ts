@@ -87,16 +87,23 @@ export async function readPlan(ownerId: string): Promise<Snapshot> {
     : { revision: 0, data: { jobs: [], days: {} } };
 }
 
-export async function writePlan(ownerId: string, { revision, data }: Snapshot) {
-  // The primary key resolves concurrent initial saves. Updates compare revisions.
-  const result = await asAccount(ownerId, tx => revision === 0
-    ? tx.planner.createMany({
+export async function writePlan(ownerId: string, { revision, data }: Snapshot, scheduleAware = false) {
+  const count = await asAccount(ownerId, async tx => {
+    if (revision === 0) {
+      const result = await tx.planner.createMany({
         data: [{ ownerId, revision: 1, data }],
         skipDuplicates: true,
-      })
-    : tx.planner.updateMany({
-        where: { ownerId, revision },
-        data: { revision: { increment: 1 }, data },
-      }));
-  return result.count === 1 ? revision + 1 : null;
+      });
+      return result.count;
+    }
+    // Pre-schedule clients strip unknown fields even after fetching the latest
+    // revision. Check the stored document atomically with the revision and owner.
+    return tx.$executeRaw`
+      UPDATE public."Planner"
+      SET "revision" = "revision" + 1, "data" = ${JSON.stringify(data)}::jsonb
+      WHERE "ownerId" = ${ownerId}::uuid AND "revision" = ${revision}
+        AND (${scheduleAware} OR NOT ("data" ? 'schedule'))
+    `;
+  });
+  return count === 1 ? revision + 1 : null;
 }

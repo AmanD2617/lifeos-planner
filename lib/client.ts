@@ -13,6 +13,7 @@ export function readBackup(text: string): Plan {
   const raw = JSON.parse(text);
   const { jobs, days, lifeosVersion } = legacy.parse(raw);
   return planSchema.parse({
+    ...(raw.schedule !== undefined ? { schedule: raw.schedule } : {}),
     ...(raw.trash !== undefined ? { trash: raw.trash } : {}),
     ...(raw.cleanup !== undefined ? { cleanup: raw.cleanup === "auto" ? "ask" : raw.cleanup } : {}),
     ...(raw.readings !== undefined ? { readings: raw.readings } : {}),
@@ -86,6 +87,7 @@ export function planRequest(
       headers: {
         Authorization: `Bearer ${await token()}`,
         "Content-Type": "application/json",
+        ...(write && { "x-lifeos-schedule": "1" }),
       },
       body,
     });
@@ -166,7 +168,17 @@ export class PlanSync {
     this.timer = setTimeout(() => void this.sync(), ms);
   }
 
-  change = (data: Plan) => {
+  change = (data: Plan, expectedBase?: Plan) => {
+    if (this.stopped) return;
+    const current = this.draft ?? this.base?.data;
+    // A poll may have completed before React delivered the new plan to an
+    // open form. Never stamp an edit based on the old render with its revision.
+    if ((expectedBase && expectedBase !== current) || (current?.schedule && !data.schedule)) {
+      this.draft ??= data;
+      this.conflict = true;
+      this.show("Cloud plan changed");
+      return;
+    }
     this.draft = data;
     this.show(this.conflict ? "Unsaved changes" : pending);
     if (!this.busy) this.schedule(350);
@@ -296,7 +308,7 @@ export class PlanSync {
         return;
       }
       if (this.stopped) return;
-      const detail = `${data.jobs.length} jobs and ${Object.keys(data.days).length} days`;
+      const detail = `${data.jobs.length} jobs, ${Object.keys(data.days).length} days and ${data.schedule?.length ?? 0} schedule versions`;
       if (this.unsaved || !window.confirm(
         `Replace your plan on all devices with ${detail}? Jobs and legacy daily notes before ${cutoff} are excluded.`,
       )) {

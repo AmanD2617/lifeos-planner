@@ -96,7 +96,8 @@ async function handle(request: Request, write: boolean) {
 
     const parsed = await parseWrite(request);
     if (parsed.error) return reply({ error: 'Invalid plan request' }, parsed.error);
-    const revision = await writePlan(ownerId, parsed.snapshot);
+    const scheduleAware = request.headers.get('x-lifeos-schedule') === '1';
+    const revision = await writePlan(ownerId, parsed.snapshot, scheduleAware);
     return revision === null
       ? reply({ error: 'Plan changed. Reload before saving.' }, 409)
       : reply({ revision });

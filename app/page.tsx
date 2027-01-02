@@ -1,9 +1,10 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import Dashboard from "@/components/Dashboard";
+import { ScheduleSession } from "@/components/ScheduleEditor";
 import { Landscape, Mark } from "@/components/Landscape";
 import { Modal } from "@/components/ui/dialog";
 import { ApiError, downloadBackup, planRequest, PlanSync, type View } from "@/lib/client";
@@ -344,12 +345,30 @@ function deniedMessage(denied: DeniedState): string {
   return "Your session expired. Sign out and reconnect.";
 }
 
-function Workspace({ session }: { session: Session }) {
+function Workspace({ session, recover, signedOut }: {
+  session: Session;
+  recover: RefObject<(() => boolean) | null>;
+  signedOut: () => void;
+}) {
   const id = session.user.id;
   const [state, setState] = useState<{ view: View; sync: PlanSync }>();
   const [legacy, setLegacy] = useState(false);
   const [denied, setDenied] = useState<DeniedState>();
+  const [scheduleDirty, setScheduleDirty] = useState(false);
   const [error, setError] = useState("");
+
+  // Supabase can announce session loss while a save is still in flight,
+  // before its HTTP 401. Keep only this workspace's in-memory draft available.
+  const activeSync = state?.sync;
+  useEffect(() => {
+    recover.current = () => {
+      if (!activeSync?.unsaved && !scheduleDirty) return false;
+      activeSync?.stop();
+      setDenied({ status: 401 });
+      return true;
+    };
+    return () => { recover.current = null; };
+  }, [recover, activeSync, scheduleDirty]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -388,16 +407,17 @@ function Workspace({ session }: { session: Session }) {
   }, [id]);
 
   async function signOut() {
-    if (state?.sync.unsaved && !window.confirm("Discard unsaved edits and sign out?")) return;
+    if ((state?.sync.unsaved || scheduleDirty) && !window.confirm("Discard unsaved edits and sign out?")) return;
     try {
       const result = await supabase().auth.signOut({ scope: "local" });
       if (result.error) throw result.error;
+      signedOut();
     } catch {
       setError("Could not sign out. Check your connection and try again.");
     }
   }
 
-  if (denied) {
+  if (denied && !(denied.status === 401 && scheduleDirty)) {
     const draft = denied.status === 401 && state?.sync.unsaved ? state.view.data : undefined;
     if (draft) {
       return (
@@ -432,7 +452,7 @@ function Workspace({ session }: { session: Session }) {
   const { sync, view } = state;
   const download = () => downloadBackup(plan);
   return (
-    <>
+    <ScheduleSession.Provider value={{ expired: denied?.status === 401, setDirty: setScheduleDirty }}>
       {view.conflict && (
         <div
           role="alert"
@@ -454,7 +474,7 @@ function Workspace({ session }: { session: Session }) {
         <Dashboard
           legacy={legacy}
           plan={plan}
-          change={sync.change}
+          change={next => sync.change(next, plan)}
           signOut={signOut}
           download={download}
           restore={sync.restore}
@@ -463,10 +483,17 @@ function Workspace({ session }: { session: Session }) {
           status={error || view.status}
           conflict={!!view.conflict}
           unsaved={!!view.unsaved}
-          commitRestore={sync.applyRestore}
+          commitRestore={async (incoming, base) => {
+            if (base.schedule?.length && !window.confirm(
+              incoming.schedule?.length
+                ? "Replace your recurring schedule and its history with the backup?"
+                : "This backup has no recurring schedule. Remove your current schedule and its history?",
+            )) return false;
+            return sync.applyRestore(incoming, base);
+          }}
         />
       </div>
-    </>
+    </ScheduleSession.Provider>
   );
 }
 
@@ -594,6 +621,7 @@ function PasswordRecoveryModal({ close }: { close: () => void }) {
 
 export default function Page() {
   const [session, setSession] = useState<Session | null>();
+  const recover = useRef<(() => boolean) | null>(null);
   const [message, setMessage] = useState("");
   const [redirecting, setRedirecting] = useState(false);
   const [passwordRecovery, setPasswordRecovery] = useState(false);
@@ -623,7 +651,7 @@ export default function Page() {
     if (!url || !key) return;
     try {
       const { data } = supabase().auth.onAuthStateChange((event, current) => {
-        setSession(current);
+        if (current || !recover.current?.()) setSession(current);
         setRedirecting(false);
         if (event === "PASSWORD_RECOVERY") {
           setPasswordRecovery(true);
@@ -658,7 +686,14 @@ export default function Page() {
 
   let content: ReactNode;
   if (!url || !key) content = <Entry message="Configure Supabase to enable Google sign-in." />;
-  else if (session) content = <Workspace key={session.user.id} session={session} />;
+  else if (session) content = (
+    <Workspace
+      key={session.user.id}
+      session={session}
+      recover={recover}
+      signedOut={() => setSession(previous => previous?.user.id === session.user.id ? null : previous)}
+    />
+  );
   else if (session === undefined) content = <Entry message={message || "Checking your session…"} />;
   else {
     content = (
