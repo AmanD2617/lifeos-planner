@@ -578,11 +578,15 @@ function ConnectionsModal({
                 Self-hosting / admin setup
               </summary>
               <p className="mt-1.5 text-[var(--text-secondary)]">
-                To deploy the optional Gmail add-on, use the Apps Script bundle in{' '}
+                Deploy the Apps Script bundle in{' '}
                 <code className="rounded bg-[var(--bg-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
                   integrations/gmail
-                </code>
-                . It only reads the single message you open and never requests broad inbox scopes.
+                </code>{' '}
+                and paste your personal Capture Token into the add-on settings for 1-click{' '}
+                <strong className="font-semibold text-[var(--text-primary)]">Add to LifeOS</strong> and optional
+                15-minute auto-sync (uses Google&apos;s <code className="font-mono text-[11px]">gmail.modify</code> and{' '}
+                <code className="font-mono text-[11px]">script.scriptapp</code> scopes inside your own Google account;
+                LifeOS never holds Gmail OAuth tokens or raw email bodies).
               </p>
             </details>
           </div>

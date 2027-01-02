@@ -12,7 +12,7 @@ import {
 } from '../capture';
 import type { Job } from '../contract';
 import { assertRlsRoleSafe, readPlan, writePlan } from './planner';
-import { maxBodyBytes } from './validation';
+import { maxBodyBytes, planSchema } from './validation';
 
 const cache = globalThis as typeof globalThis & { plannerDb?: PrismaClient };
 const db = cache.plannerDb ??= new PrismaClient();
@@ -103,7 +103,11 @@ export async function captureJobForOwner(
   for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
     const snapshot = await readPlan(ownerId);
     const merged = mergeCapturedJob(snapshot.data.jobs, incoming);
-    const nextData = { ...snapshot.data, jobs: merged.jobs };
+    const sanitizedJobs = merged.jobs.map(job => ({
+      ...job,
+      note: job.note.replace(/[\uD800-\uDFFF]/g, ''),
+    }));
+    const nextData = planSchema.parse({ ...snapshot.data, jobs: sanitizedJobs });
     if (Buffer.byteLength(JSON.stringify(nextData), 'utf8') > maxBodyBytes) {
       throw new CapturePayloadTooLargeError();
     }

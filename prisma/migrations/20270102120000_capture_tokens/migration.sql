@@ -28,16 +28,17 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lifeos_planner') THEN
         GRANT SELECT, INSERT, UPDATE ("tokenHash", "createdAt"), DELETE ON public."CaptureToken" TO lifeos_planner;
         DROP POLICY IF EXISTS capture_token_owner ON public."CaptureToken";
+        DROP POLICY IF EXISTS capture_token_lookup ON public."CaptureToken";
         CREATE POLICY capture_token_owner ON public."CaptureToken"
             FOR ALL TO lifeos_planner
-            USING (
-                "ownerId" = NULLIF(current_setting('lifeos.owner_id', true), '')::uuid
-                OR (
-                    NULLIF(current_setting('lifeos.owner_id', true), '') IS NULL
-                    AND "tokenHash" = NULLIF(current_setting('lifeos.capture_token_hash', true), '')
-                )
-            )
+            USING ("ownerId" = NULLIF(current_setting('lifeos.owner_id', true), '')::uuid)
             WITH CHECK ("ownerId" = NULLIF(current_setting('lifeos.owner_id', true), '')::uuid);
+        CREATE POLICY capture_token_lookup ON public."CaptureToken"
+            FOR SELECT TO lifeos_planner
+            USING (
+                NULLIF(current_setting('lifeos.owner_id', true), '') IS NULL
+                AND "tokenHash" = NULLIF(current_setting('lifeos.capture_token_hash', true), '')
+            );
     END IF;
 END
 $migration$;
