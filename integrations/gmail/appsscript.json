@@ -3,12 +3,24 @@
   "runtimeVersion": "V8",
   "oauthScopes": [
     "https://www.googleapis.com/auth/gmail.addons.execute",
-    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly"
+    "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ],
+  "urlFetchWhitelist": [
+    "https://lifeos-planner-aman.vercel.app/api/capture"
   ],
   "addOns": {
     "common": {
       "name": "LifeOS Capture",
-      "logoUrl": "https://www.gstatic.com/images/icons/material/system/2x/event_note_black_48dp.png"
+      "logoUrl": "https://www.gstatic.com/images/icons/material/system/2x/event_note_black_48dp.png",
+      "universalActions": [
+        {
+          "label": "Capture settings & auto-sync",
+          "runFunction": "showSettings"
+        }
+      ]
     },
     "gmail": {
       "contextualTriggers": [
