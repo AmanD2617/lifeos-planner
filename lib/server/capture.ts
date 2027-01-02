@@ -1,0 +1,161 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { PrismaClient, type Prisma } from '@prisma/client';
+import {
+  CAPTURE_MAX_BODY_BYTES,
+  CAPTURE_TOKEN_PREFIX,
+  captureJobSchema,
+  isValidCaptureTokenFormat,
+  mergeCapturedJob,
+  type CaptureResult,
+  type CaptureTokenCreated,
+  type CaptureTokenStatus,
+} from '../capture';
+import type { Job } from '../contract';
+import { assertRlsRoleSafe, readPlan, writePlan } from './planner';
+import { maxBodyBytes } from './validation';
+
+const cache = globalThis as typeof globalThis & { plannerDb?: PrismaClient };
+const db = cache.plannerDb ??= new PrismaClient();
+
+const MAX_CONFLICT_RETRIES = 3;
+
+export class CapturePayloadTooLargeError extends Error {
+  constructor() {
+    super('Captured job would exceed maximum plan size.');
+    this.name = 'CapturePayloadTooLargeError';
+  }
+}
+
+export function generateCaptureToken(): string {
+  return `${CAPTURE_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+}
+
+export function hashCaptureToken(raw: string): string {
+  return createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+async function asOwner<T>(ownerId: string, query: (tx: Prisma.TransactionClient) => Promise<T>) {
+  await assertRlsRoleSafe();
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT set_config('lifeos.owner_id', ${ownerId}::text, true)`;
+    return query(tx);
+  });
+}
+
+export async function getCaptureTokenStatus(ownerId: string): Promise<CaptureTokenStatus> {
+  const rows = await asOwner(ownerId, tx => tx.$queryRaw<{ createdAt: Date }[]>`
+    SELECT "createdAt"
+    FROM public."CaptureToken"
+    WHERE "ownerId" = ${ownerId}::uuid
+    LIMIT 1
+  `);
+  const row = rows[0];
+  if (!row) return { configured: false, createdAt: null };
+  return { configured: true, createdAt: row.createdAt.toISOString() };
+}
+
+export async function rotateCaptureToken(ownerId: string): Promise<CaptureTokenCreated> {
+  const token = generateCaptureToken();
+  const digest = hashCaptureToken(token);
+  const rows = await asOwner(ownerId, tx => tx.$queryRaw<{ createdAt: Date }[]>`
+    INSERT INTO public."CaptureToken" ("ownerId", "tokenHash", "createdAt")
+    VALUES (${ownerId}::uuid, ${digest}, NOW())
+    ON CONFLICT ("ownerId")
+    DO UPDATE SET "tokenHash" = EXCLUDED."tokenHash", "createdAt" = EXCLUDED."createdAt"
+    RETURNING "createdAt"
+  `);
+  const createdAt = rows[0]?.createdAt ?? new Date();
+  return { token, createdAt: createdAt.toISOString() };
+}
+
+export async function revokeCaptureToken(ownerId: string): Promise<boolean> {
+  const count = await asOwner(ownerId, tx => tx.$executeRaw`
+    DELETE FROM public."CaptureToken"
+    WHERE "ownerId" = ${ownerId}::uuid
+  `);
+  return count > 0;
+}
+
+export async function resolveCaptureOwner(rawToken: string): Promise<string | null> {
+  if (!isValidCaptureTokenFormat(rawToken)) return null;
+  const digest = hashCaptureToken(rawToken);
+  await assertRlsRoleSafe();
+  const rows = await db.$transaction(async tx => {
+    await tx.$queryRaw`
+      SELECT
+        set_config('lifeos.owner_id', '', true),
+        set_config('lifeos.capture_token_hash', ${digest}::text, true)
+    `;
+    return tx.$queryRaw<{ ownerId: string }[]>`
+      SELECT "ownerId"::text AS "ownerId"
+      FROM public."CaptureToken"
+      WHERE "tokenHash" = ${digest}
+      LIMIT 1
+    `;
+  });
+  return rows[0]?.ownerId ?? null;
+}
+
+export async function captureJobForOwner(
+  ownerId: string,
+  incoming: Job,
+): Promise<CaptureResult | null> {
+  for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
+    const snapshot = await readPlan(ownerId);
+    const merged = mergeCapturedJob(snapshot.data.jobs, incoming);
+    const nextData = { ...snapshot.data, jobs: merged.jobs };
+    if (Buffer.byteLength(JSON.stringify(nextData), 'utf8') > maxBodyBytes) {
+      throw new CapturePayloadTooLargeError();
+    }
+    const revision = await writePlan(
+      ownerId,
+      { revision: snapshot.revision, data: nextData },
+      true,
+    );
+    if (revision !== null) {
+      return {
+        ok: true,
+        action: merged.action,
+        revision,
+        job: merged.job,
+      };
+    }
+  }
+  return null;
+}
+
+export async function parseCaptureBody(
+  request: Request,
+): Promise<{ job: Job } | { error: 400 | 413 | 415 }> {
+  const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') return { error: 415 };
+  if (!request.body) return { error: 400 };
+  if (Number(request.headers.get('content-length')) > CAPTURE_MAX_BODY_BYTES) {
+    return { error: 413 };
+  }
+
+  // Bound chunked requests too. Do not assume Content-Length is available.
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let length = 0;
+  let json = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > CAPTURE_MAX_BODY_BYTES) {
+        await reader.cancel();
+        return { error: 413 };
+      }
+      json += decoder.decode(value, { stream: true });
+    }
+    const parsed = captureJobSchema.safeParse(JSON.parse(json + decoder.decode()));
+    if (parsed.success) return { job: parsed.data };
+  } catch {
+    // Invalid UTF-8, truncated input and malformed JSON are all bad requests.
+  } finally {
+    reader.releaseLock();
+  }
+  return { error: 400 };
+}

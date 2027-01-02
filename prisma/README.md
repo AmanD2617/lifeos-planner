@@ -17,7 +17,15 @@ Run `prisma migrate deploy` with the migration owner's direct connection in `DIR
 
 ```sql
 GRANT SELECT, INSERT, UPDATE ("revision", "data") ON public."Planner" TO lifeos_planner;
+GRANT SELECT, INSERT, UPDATE ("tokenHash", "createdAt"), DELETE ON public."CaptureToken" TO lifeos_planner;
 ```
+
+### Capture token table (`public."CaptureToken"`)
+
+`public."CaptureToken"` stores only the SHA-256 hash (`tokenHash`) of each account's bearer capture token alongside `ownerId` and `createdAt`—never the raw token. Row-level security uses the `capture_token_owner` policy for `lifeos_planner` with dual scoping:
+
+- **Owner scope (`lifeos.owner_id`)**: Allows the signed-in account to read status, rotate (`INSERT` / `UPDATE ("tokenHash", "createdAt")`), or revoke (`DELETE`) its own row. Writes are permitted only when `lifeos.owner_id` matches `"ownerId"`.
+- **Token-hash lookup scope (`lifeos.capture_token_hash`)**: When `lifeos.owner_id` is unset/empty, `SELECT` may match only the row whose `"tokenHash"` equals the transaction-local `lifeos.capture_token_hash` so `POST /api/capture` can resolve the owning account without exposing other rows.
 
 Grant database CONNECT separately if revoked. If a shadow database lacks the runtime role, the scope migration leaves row security enabled with no runtime policy. If the role is provisioned later, reapply the account scope SQL after creating the role. Do not use an administrator, service role or table owner as the app login.
 

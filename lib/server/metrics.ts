@@ -1,6 +1,6 @@
 import { metric } from '@vercel/functions';
 
-export type PlanMethod = 'GET' | 'PUT';
+export type PlanMethod = 'GET' | 'PUT' | 'POST' | 'DELETE';
 
 export type PlanOutcome =
   | 'ok'

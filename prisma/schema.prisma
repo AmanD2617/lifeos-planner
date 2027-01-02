@@ -13,3 +13,9 @@ model Planner {
   revision Int
   data     Json   @db.JsonB
 }
+
+model CaptureToken {
+  ownerId   String   @id @db.Uuid
+  tokenHash String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+}
