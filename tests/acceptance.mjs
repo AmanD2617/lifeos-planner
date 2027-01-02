@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import scheduleAcceptance from './schedule-browser.mjs';
 export default async function acceptance({page,browser,origin}){
  const empty={jobs:[],days:{}};
  const request=async (token,body,site=origin)=>fetch(origin+'/api/plan',{
-  method:body?'PUT':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),Origin:site,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined
+  method:body?'PUT':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),Origin:site,'Content-Type':'application/json','x-lifeos-schedule':'1'},body:body?JSON.stringify(body):undefined
  });
  const api=async body=>request('valid-session',body);
  const get=async()=>{const r=await api();assert.equal(r.status,200);return r.json()};
@@ -116,4 +117,50 @@ export default async function acceptance({page,browser,origin}){
  await desktop.getByRole('button',{name:'Sign out',exact:true}).click();
  assert(warned && await recover.isVisible());
  console.log('PASS: remote deletion preserves form, expired save supports draft export and canceling sign-out');
+
+ const editor=await browser.newPage({viewport:{width:390,height:844}});
+ await signIn(editor);
+ await editor.getByRole('button',{name:'Edit schedule',exact:true}).click();
+ const dialog=editor.getByRole('dialog');
+ await dialog.getByRole('button',{name:'Add block',exact:true}).click();
+ const title=dialog.getByLabel('Title',{exact:true}).first();
+ await title.fill('Unsynced block');
+ await dialog.getByLabel('Start',{exact:true}).first().fill('08:30');
+ await dialog.getByLabel('Minutes',{exact:true}).first().fill('30');
+ const save=dialog.getByRole('button',{name:'Save schedule',exact:true});
+ assert(await save.isEnabled());
+ const snapshot=await get();
+ let expired=false;
+ let writes=0;
+ await editor.route('**/api/plan',route=>{
+  if(route.request().method()==='PUT'){
+   writes++;
+   return route.fulfill({status:409,json:{error:'unexpected write'}});
+  }
+  return expired?route.fulfill({status:401,json:{error:'expired'}}):route.fulfill({json:{
+   ...snapshot,revision:snapshot.revision+1,
+   data:{...snapshot.data,schedule:[{from:'2026-12-01',blocks:[]}]}
+  }});
+ });
+ const poll=()=>editor.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await poll();
+ await dialog.getByRole('alert').filter({hasText:'The cloud plan changed.'}).waitFor();
+ assert.equal(await title.inputValue(),'Unsynced block');
+ assert(await save.isDisabled());
+ expired=true;
+ await poll();
+ await dialog.getByRole('alert').filter({hasText:'Your session expired.'}).waitFor();
+ assert(await save.isDisabled());
+ const [draft]=await Promise.all([editor.waitForEvent('download'),dialog.getByRole('button',{name:'Download draft'}).click()]);
+ const recovered=JSON.parse(await (await import('node:fs/promises')).readFile(await draft.path(),'utf8'));
+ assert.equal(recovered.blocks[0].title,'Unsynced block');
+ let discard=false;
+ editor.once('dialog',async d=>{discard=/discard/i.test(d.message());await d.dismiss()});
+ await dialog.getByRole('button',{name:'Close',exact:true}).click();
+ assert(discard && await title.isVisible());
+ assert.equal(writes,0);
+ assert.deepEqual(await get(),snapshot);
+ await editor.close();
+ console.log('PASS: stale schedule form blocks saves, survives expiry and warns on discard');
+ await scheduleAcceptance({browser,origin});
 }
