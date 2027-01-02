@@ -227,3 +227,83 @@ test('/api/capture/token enforces 401 on missing bearer and 403 on bad origin fo
     }
   }
 });
+
+test('captureJobForOwner retries optimistic concurrency conflicts, returns null after 3 conflicts, and rejects >4 MiB plans', async () => {
+  const { CapturePayloadTooLargeError, captureJobForOwner } = await import('../lib/server/capture');
+  const incoming = {
+    company: 'CloudKeeper',
+    role: 'DevOps',
+    stage: 'Processing' as const,
+    channel: 'On-campus' as const,
+    applied: '2027-01-02',
+    next: '',
+    note: '',
+  };
+
+  let attempts = 0;
+  const succeeded = await captureJobForOwner('11111111-1111-4111-8111-111111111111', incoming, {
+    read: async () => ({ revision: attempts + 1, data: { jobs: [], days: {} } }),
+    write: async (_id, snap, aware) => {
+      assert.equal(aware, true);
+      attempts += 1;
+      return attempts < 2 ? null : snap.revision + 1;
+    },
+  });
+  assert.equal(attempts, 2);
+  assert.equal(succeeded?.revision, 3);
+  assert.equal(succeeded?.action, 'added');
+
+  const exhausted = await captureJobForOwner('11111111-1111-4111-8111-111111111111', incoming, {
+    read: async () => ({ revision: 1, data: { jobs: [], days: {} } }),
+    write: async () => null,
+  });
+  assert.equal(exhausted, null);
+
+  const hugeJobs = Array.from({ length: 270 }, (_, idx) => ({
+    company: `Corp-${idx}`,
+    role: 'Engineer',
+    stage: 'Applied' as const,
+    channel: 'Off-campus' as const,
+    applied: '2027-01-02',
+    next: '',
+    note: 'n'.repeat(15_900),
+  }));
+  await assert.rejects(
+    () =>
+      captureJobForOwner('11111111-1111-4111-8111-111111111111', incoming, {
+        read: async () => ({ revision: 1, data: { jobs: hugeJobs, days: {} } }),
+        write: async () => 2,
+      }),
+    CapturePayloadTooLargeError,
+  );
+});
+
+test('POST /api/capture returns 429 with Retry-After when rate limit is exceeded', async () => {
+  resetMemoryRateLimiter();
+  const prevLimit = process.env.RATE_LIMIT_MAX_WRITES;
+  process.env.RATE_LIMIT_MAX_WRITES = '1';
+  try {
+    const first = await capturePost(
+      new Request(`${ORIGIN}/api/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.77' },
+        body: JSON.stringify({ company: 'Acme', role: 'SWE' }),
+      }),
+    );
+    assert.equal(first.status, 401);
+
+    const second = await capturePost(
+      new Request(`${ORIGIN}/api/capture`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.77' },
+        body: JSON.stringify({ company: 'Acme', role: 'SWE' }),
+      }),
+    );
+    assert.equal(second.status, 429);
+    assert.ok(Number(second.headers.get('Retry-After')) >= 1);
+  } finally {
+    resetMemoryRateLimiter();
+    if (prevLimit === undefined) delete process.env.RATE_LIMIT_MAX_WRITES;
+    else process.env.RATE_LIMIT_MAX_WRITES = prevLimit;
+  }
+});

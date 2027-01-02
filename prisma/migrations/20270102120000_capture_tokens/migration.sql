@@ -3,6 +3,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public."CaptureToken" (
     "ownerId" UUID NOT NULL,
     "tokenHash" TEXT NOT NULL,
+    "legacy" BOOLEAN NOT NULL DEFAULT FALSE,
     "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "CaptureToken_pkey" PRIMARY KEY ("ownerId")
 );
@@ -26,7 +27,7 @@ BEGIN
     -- A fresh shadow database may lack the runtime role. In that case leave
     -- the table closed. Provision the role and repeat this script before use.
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lifeos_planner') THEN
-        GRANT SELECT, INSERT, UPDATE ("tokenHash", "createdAt"), DELETE ON public."CaptureToken" TO lifeos_planner;
+        GRANT SELECT, INSERT, UPDATE ("tokenHash", "legacy", "createdAt"), DELETE ON public."CaptureToken" TO lifeos_planner;
         DROP POLICY IF EXISTS capture_token_owner ON public."CaptureToken";
         DROP POLICY IF EXISTS capture_token_lookup ON public."CaptureToken";
         CREATE POLICY capture_token_owner ON public."CaptureToken"

@@ -17,5 +17,6 @@ model Planner {
 model CaptureToken {
   ownerId   String   @id @db.Uuid
   tokenHash String   @unique
+  legacy    Boolean  @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz(6)
 }

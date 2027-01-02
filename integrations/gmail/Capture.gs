@@ -738,7 +738,7 @@ function autoSyncJobEmails() {
       synced += 1;
     } else {
       failed += 1;
-      if (result.status === 401 || result.status === 403) {
+      if (result.status === 401 || result.status === 403 || result.status === 429) {
         break;
       }
     }

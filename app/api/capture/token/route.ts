@@ -94,7 +94,7 @@ async function handle(request: Request, method: TokenMethod) {
       process.env.EMAIL_AUTH,
     );
     if (!decision.ok) return reply({ error: 'Access denied', code: decision.code }, 403);
-    const { ownerId } = decision;
+    const { ownerId, legacy } = decision;
 
     const userDecision = await checkRateLimit({
       kind,
@@ -106,7 +106,7 @@ async function handle(request: Request, method: TokenMethod) {
       return reply(await getCaptureTokenStatus(ownerId));
     }
     if (method === 'POST') {
-      return reply(await rotateCaptureToken(ownerId));
+      return reply(await rotateCaptureToken(ownerId, legacy));
     }
     await revokeCaptureToken(ownerId);
     return reply({ revoked: true });

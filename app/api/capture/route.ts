@@ -74,14 +74,17 @@ export async function POST(request: Request) {
   if (!tokenDecision.allowed) return tooManyRequests(tokenDecision.retryAfterSec);
 
   try {
-    const ownerId = await resolveCaptureOwner(token);
-    if (!ownerId) {
+    const resolved = await resolveCaptureOwner(token);
+    if (!resolved) {
       const ipDecision = await checkRateLimit({
         kind: 'write',
         identifier: `ip:${ip}`,
       });
       if (!ipDecision.allowed) return tooManyRequests(ipDecision.retryAfterSec);
       return reply({ error: 'Invalid capture token' }, 401);
+    }
+    if (!resolved.legacy && process.env.MULTI_USER !== 'true') {
+      return reply({ error: 'Access denied', code: 'single_user_only' }, 403);
     }
 
     const parsed = await parseCaptureBody(request);
@@ -95,7 +98,7 @@ export async function POST(request: Request) {
       return reply({ error: message }, parsed.error);
     }
 
-    const result = await captureJobForOwner(ownerId, parsed.job);
+    const result = await captureJobForOwner(resolved.ownerId, parsed.job);
     if (result === null) {
       return reply({ error: 'Plan changed. Retry capture.' }, 409);
     }

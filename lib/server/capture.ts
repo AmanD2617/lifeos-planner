@@ -10,7 +10,7 @@ import {
   type CaptureTokenCreated,
   type CaptureTokenStatus,
 } from '../capture';
-import type { Job } from '../contract';
+import type { Job, Snapshot } from '../contract';
 import { assertRlsRoleSafe, readPlan, writePlan } from './planner';
 import { maxBodyBytes, planSchema } from './validation';
 
@@ -54,18 +54,21 @@ export async function getCaptureTokenStatus(ownerId: string): Promise<CaptureTok
   return { configured: true, createdAt: row.createdAt.toISOString() };
 }
 
-export async function rotateCaptureToken(ownerId: string): Promise<CaptureTokenCreated> {
-  const token = generateCaptureToken();
-  const digest = hashCaptureToken(token);
+export async function rotateCaptureToken(ownerId: string, legacy = false): Promise<CaptureTokenCreated> {
+  const secret = generateCaptureToken();
+  const digest = hashCaptureToken(secret);
   const rows = await asOwner(ownerId, tx => tx.$queryRaw<{ createdAt: Date }[]>`
-    INSERT INTO public."CaptureToken" ("ownerId", "tokenHash", "createdAt")
-    VALUES (${ownerId}::uuid, ${digest}, NOW())
+    INSERT INTO public."CaptureToken" ("ownerId", "tokenHash", "legacy", "createdAt")
+    VALUES (${ownerId}::uuid, ${digest}, ${legacy}, NOW())
     ON CONFLICT ("ownerId")
-    DO UPDATE SET "tokenHash" = EXCLUDED."tokenHash", "createdAt" = EXCLUDED."createdAt"
+    DO UPDATE SET
+      "tokenHash" = EXCLUDED."tokenHash",
+      "legacy" = EXCLUDED."legacy",
+      "createdAt" = EXCLUDED."createdAt"
     RETURNING "createdAt"
   `);
   const createdAt = rows[0]?.createdAt ?? new Date();
-  return { token, createdAt: createdAt.toISOString() };
+  return { token: secret, createdAt: createdAt.toISOString() };
 }
 
 export async function revokeCaptureToken(ownerId: string): Promise<boolean> {
@@ -76,7 +79,12 @@ export async function revokeCaptureToken(ownerId: string): Promise<boolean> {
   return count > 0;
 }
 
-export async function resolveCaptureOwner(rawToken: string): Promise<string | null> {
+export type ResolvedCaptureAccount = {
+  ownerId: string;
+  legacy: boolean;
+};
+
+export async function resolveCaptureOwner(rawToken: string): Promise<ResolvedCaptureAccount | null> {
   if (!isValidCaptureTokenFormat(rawToken)) return null;
   const digest = hashCaptureToken(rawToken);
   await assertRlsRoleSafe();
@@ -86,22 +94,29 @@ export async function resolveCaptureOwner(rawToken: string): Promise<string | nu
         set_config('lifeos.owner_id', '', true),
         set_config('lifeos.capture_token_hash', ${digest}::text, true)
     `;
-    return tx.$queryRaw<{ ownerId: string }[]>`
-      SELECT "ownerId"::text AS "ownerId"
+    return tx.$queryRaw<{ ownerId: string; legacy: boolean }[]>`
+      SELECT "ownerId"::text AS "ownerId", "legacy"
       FROM public."CaptureToken"
       WHERE "tokenHash" = ${digest}
       LIMIT 1
     `;
   });
-  return rows[0]?.ownerId ?? null;
+  const row = rows[0];
+  return row ? { ownerId: row.ownerId, legacy: Boolean(row.legacy) } : null;
 }
+
+export type CapturePlanIo = {
+  read: (ownerId: string) => Promise<Snapshot>;
+  write: (ownerId: string, snapshot: Snapshot, scheduleAware: boolean) => Promise<number | null>;
+};
 
 export async function captureJobForOwner(
   ownerId: string,
   incoming: Job,
+  io: CapturePlanIo = { read: readPlan, write: writePlan },
 ): Promise<CaptureResult | null> {
   for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
-    const snapshot = await readPlan(ownerId);
+    const snapshot = await io.read(ownerId);
     const merged = mergeCapturedJob(snapshot.data.jobs, incoming);
     const sanitizedJobs = merged.jobs.map(job => ({
       ...job,
@@ -111,7 +126,7 @@ export async function captureJobForOwner(
     if (Buffer.byteLength(JSON.stringify(nextData), 'utf8') > maxBodyBytes) {
       throw new CapturePayloadTooLargeError();
     }
-    const revision = await writePlan(
+    const revision = await io.write(
       ownerId,
       { revision: snapshot.revision, data: nextData },
       true,
