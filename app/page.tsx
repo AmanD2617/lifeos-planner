@@ -345,9 +345,9 @@ function deniedMessage(denied: DeniedState): string {
   return "Your session expired. Sign out and reconnect.";
 }
 
-function Workspace({ session, recover, signedOut }: {
+function Workspace({ session, recoverRef, signedOut }: {
   session: Session;
-  recover: RefObject<(() => boolean) | null>;
+  recoverRef: RefObject<(() => boolean) | null>;
   signedOut: () => void;
 }) {
   const id = session.user.id;
@@ -361,14 +361,14 @@ function Workspace({ session, recover, signedOut }: {
   // before its HTTP 401. Keep only this workspace's in-memory draft available.
   const activeSync = state?.sync;
   useEffect(() => {
-    recover.current = () => {
+    recoverRef.current = () => {
       if (!activeSync?.unsaved && !scheduleDirty) return false;
       activeSync?.stop();
       setDenied({ status: 401 });
       return true;
     };
-    return () => { recover.current = null; };
-  }, [recover, activeSync, scheduleDirty]);
+    return () => { recoverRef.current = null; };
+  }, [recoverRef, activeSync, scheduleDirty]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -690,7 +690,7 @@ export default function Page() {
     <Workspace
       key={session.user.id}
       session={session}
-      recover={recover}
+      recoverRef={recover}
       signedOut={() => setSession(previous => previous?.user.id === session.user.id ? null : previous)}
     />
   );
