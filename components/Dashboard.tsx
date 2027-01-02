@@ -7,11 +7,13 @@ import {
   GitBranch, Handshake, LayoutGrid, ListChecks, LogOut, MessagesSquare, Network,
   NotebookPen, Settings as SettingsIcon, Sparkles, SquareTerminal, Target,
 } from 'lucide-react';
-import type { DashboardProps, Day, PersonalTask, Plan } from '@/lib/contract';
+import type { DashboardProps, Day, PersonalTask, Plan, ScheduleRow } from '@/lib/contract';
 import {
-  books, changeTask, dateKey, formatDate, pagePace, plannedMinutes, progress,
+  books, completedMinutes, changeTask, dateKey, formatDate, pagePace, plannedMinutes, progress,
   reading, shift, stats, tasks, weekDays, weekIndex, weeks, type TaskSelection,
 } from '@/lib/planner';
+import { scheduleAt, scheduleRows } from '@/lib/schedule';
+import ScheduleEditor from './ScheduleEditor';
 import { usage } from '@/lib/storage';
 import { CleanupNotice } from './Cleanup';
 import { Connections } from './Connections';
@@ -51,10 +53,59 @@ function formatDuration(minutes: number) {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-function completedMinutes(key: string, day: Day = {}, legacy = true) {
-  const preset = legacy ? tasks(key, day.mode).filter(item => day[item.id]).reduce((n, t) => n + t.minutes, 0) : 0;
-  const custom = (day.custom ?? []).filter(t => t.done).reduce((n, t) => n + t.minutes, 0);
-  return preset + custom + (day.archivedMinutes ?? 0);
+function timeRange(start: string, minutes: number) {
+  const [h, m] = start.split(':').map(Number);
+  const end = h * 60 + m + minutes;
+  return start + '–' + [Math.floor(end / 60), end % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function ScheduleRows({ rows, day, update }: {
+  rows: ScheduleRow[];
+  day: Day;
+  update?: (patch: Day) => void;
+}) {
+  return rows.map(row => {
+    const range = row.start && timeRange(row.start, row.minutes);
+    if (row.kind !== 'focus') {
+      const Icon = row.kind === 'break' ? Clock3 : row.kind === 'note' ? NotebookPen : CalendarDays;
+      return (
+        <div key={row.id} className="flex items-center gap-3 py-2.5 text-[var(--text-secondary)]">
+          <Icon size={16} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+          <div className="min-w-0 text-[13px] [overflow-wrap:anywhere]">
+            {range && <span className="mr-2 inline-block font-medium tabular-nums">{range}</span>}
+            <span>{row.title}</span>
+            {row.detail && <span className="block sub">{row.detail}</span>}
+          </div>
+        </div>
+      );
+    }
+    const content = (
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <span className="mb-0.5 flex flex-wrap justify-between gap-1 text-xs font-semibold tabular-nums text-[var(--accent)]">
+          {range}<span className="text-[var(--text-muted)]">{row.minutes}m</span>
+        </span>
+        <strong className={row.done ? 'line-through' : ''}>{row.title}</strong>
+        {row.detail && <span className="block sub mt-0.5">{row.detail}</span>}
+      </span>
+    );
+    if (!update) return <div key={row.id} className="flex py-3 text-sm">{content}</div>;
+    return (
+      <label className="task" key={row.id}>
+        <input
+          data-testid="task-toggle"
+          type="checkbox"
+          checked={row.done}
+          onChange={event => {
+            const ids = new Set(day.scheduleDone);
+            if (event.target.checked) ids.add(row.id);
+            else ids.delete(row.id);
+            update({ scheduleDone: [...ids] });
+          }}
+        />
+        {content}
+      </label>
+    );
+  });
 }
 
 function Calendar({ date, today, pick, plan, legacy }: CalendarProps) {
@@ -87,7 +138,7 @@ function Calendar({ date, today, pick, plan, legacy }: CalendarProps) {
       </div>
       <div className="grid grid-cols-7 mt-3 gap-1 sm:gap-2">
         {weekDays(date).map(d => {
-          const score = progress(d, plan.days[d], legacy);
+          const score = progress(d, plan.days[d], legacy, plan);
           return (
             <button
               className="weekday"
@@ -109,12 +160,14 @@ function Calendar({ date, today, pick, plan, legacy }: CalendarProps) {
 }
 
 function Checklist({
+  plan,
   date,
   day,
   update,
   legacy,
   actions,
 }: {
+  plan: Plan;
   legacy: boolean;
   actions: TaskActions;
   date: string;
@@ -122,28 +175,28 @@ function Checklist({
   update: (patch: Day) => void;
 }) {
   const mode = day.mode ?? 'Regular';
-  const list = legacy ? tasks(date, mode) : [];
-  const minutes = plannedMinutes(date, day, legacy);
-  const count = list.length + (day.custom?.length ?? 0);
+  const recurring = scheduleAt(plan, date);
+  const rows = scheduleRows(plan, date);
+  const list = legacy && !recurring ? tasks(date, mode) : [];
+  const minutes = plannedMinutes(date, day, legacy, plan);
+  const count = list.length + rows.filter(row => row.kind === 'focus').length + (day.custom?.length ?? 0);
   return (
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="heading"><ListChecks size={20} />Daily tasks</h2>
         <div className="flex gap-2 items-center flex-wrap">
-          {legacy && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
-              {(['Regular', 'Light'] as const).map(m => (
-                <button
-                  key={m}
-                  aria-pressed={m === mode}
-                  onClick={() => update({ mode: m })}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors aria-pressed:bg-[var(--bg-surface)] aria-pressed:text-[var(--text-primary)] aria-pressed:shadow-xs"
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
+            {(['Regular', 'Light'] as const).map(m => (
+              <button
+                key={m}
+                aria-pressed={m === mode}
+                onClick={() => update({ mode: m })}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors aria-pressed:bg-[var(--bg-surface)] aria-pressed:text-[var(--text-primary)] aria-pressed:shadow-xs"
+              >
+                {m}
+              </button>
+            ))}
+          </div>
           <AddTask date={date} edit={actions.edit} />
         </div>
       </div>
@@ -151,12 +204,17 @@ function Checklist({
         <Clock3 size={14} />
         {formatDuration(minutes)} planned · {count} {count === 1 ? 'task' : 'tasks'}
       </p>
-      {!count && (
+      {recurring && mode === 'Light' && !rows.length && (
+        <p className="sub mt-3">No Light blocks for this day. Use Edit schedule to include a focus block.</p>
+      )}
+      {recurring && !!day.custom?.length && <p className="sub mt-2">One-off tasks stay in both modes and add to the scheduled time.</p>}
+      {!count && !rows.length && !(recurring && mode === 'Light') && (
         <p className="mt-5 text-sm text-[var(--text-muted)]">
           Nothing planned yet. Add your first task for {formatDate(date)}.
         </p>
       )}
       <div className="divide-y divide-[var(--border-subtle)]">
+        <ScheduleRows rows={rows} day={day} update={update} />
         <TaskRows items={day.custom} date={date} actions={actions} />
         {list.map(item => {
           const Icon = symbols[item.id];
@@ -188,6 +246,7 @@ function Overview({
   today,
   pick,
   openJobs,
+  conflict,
   change,
   legacy,
   actions,
@@ -195,6 +254,7 @@ function Overview({
   onAiConfigChange,
 }: CalendarProps & {
   actions: TaskActions;
+  conflict?: boolean;
   openJobs: (due: boolean) => void;
   change: DashboardProps['change'];
   aiConfig: AiSessionConfig;
@@ -204,8 +264,8 @@ function Overview({
   const update = (patch: Day) => change({ ...plan, days: { ...plan.days, [date]: { ...day, ...patch } } });
   const pace = pagePace(date, day.pages);
   const summary = stats(plan.jobs, today);
-  const score = progress(date, day, legacy);
-  const week = legacy ? weekIndex(date) : -1;
+  const score = progress(date, day, legacy, plan);
+  const week = legacy && !scheduleAt(plan, date) ? weekIndex(date) : -1;
 
   return (
     <>
@@ -247,9 +307,10 @@ function Overview({
               aiConfig={aiConfig}
               onAiConfigChange={onAiConfigChange}
             />
+            <ScheduleEditor plan={plan} change={change} date={date} today={today} disabled={conflict} />
             <Connections plan={plan} change={change} date={date} />
           </div>
-          <Checklist {...{ date, day, update, legacy, actions }} />
+          <Checklist {...{ plan, date, day, update, legacy, actions }} />
         </div>
         <div className="grid gap-5 content-start min-w-0">
           <section className="panel">
@@ -324,11 +385,13 @@ function Overview({
 }
 
 function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => void; legacy: boolean }) {
-  if (!legacy) {
-    const planned = Object.keys(plan.days)
-      .filter(d => (plan.days[d].custom?.length ?? 0) > 0 || (plan.days[d].archivedDone ?? 0) > 0)
+  if (!legacy || plan.schedule?.length) {
+    const current = dateKey(new Date());
+    const planned = [...new Set([...Object.keys(plan.days), ...weekDays(current)])]
+      .filter(d => scheduleAt(plan, d) || plan.days[d])
+      .filter(d => progress(d, plan.days[d], legacy, plan).total > 0)
       .sort();
-    const scores = planned.map(d => progress(d, plan.days[d], false));
+    const scores = planned.map(d => progress(d, plan.days[d], legacy, plan));
     const totalDone = scores.reduce((n, s) => n + s.done, 0);
     const totalTasks = scores.reduce((n, s) => n + s.total, 0);
     return (
@@ -339,6 +402,7 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
             ? `${totalDone} of ${totalTasks} tasks completed`
             : 'Add a task to your daily or weekly plan to track your progress here.'}
         </p>
+        {plan.schedule?.length ? <p className="sub mb-4">This week and other dates with saved activity</p> : null}
         {planned.map((d, index) => {
           const score = scores[index];
           return (
@@ -353,9 +417,17 @@ function Goals({ plan, open, legacy }: { plan: Plan; open: (date: string) => voi
             </button>
           );
         })}
+        {legacy && <details className="mt-5">
+          <summary className="cursor-pointer font-semibold text-sm">Original roadmap</summary>
+          <OriginalGoals plan={plan} open={open} />
+        </details>}
       </section>
     );
   }
+  return <OriginalGoals plan={plan} open={open} />;
+}
+
+function OriginalGoals({ plan, open }: { plan: Plan; open: (date: string) => void }) {
   const dates = weeks.flatMap(w => w.problems.map((_, i) => shift(w.start, i)));
   return (
     <div className="grid gap-5">
@@ -426,11 +498,11 @@ function Weekly({
   openJobs: () => void;
 }) {
   const dates = weekDays(date);
-  const index = legacy ? weekIndex(dates[6]) : -1;
+  const index = legacy && !scheduleAt(plan, dates[6]) ? weekIndex(dates[6]) : -1;
   const week = weeks[index];
-  const scores = dates.map(d => progress(d, plan.days[d], legacy));
-  const plannedMins = dates.reduce((sum, d) => sum + plannedMinutes(d, plan.days[d], legacy), 0);
-  const doneMins = dates.reduce((sum, d) => sum + completedMinutes(d, plan.days[d], legacy), 0);
+  const scores = dates.map(d => progress(d, plan.days[d], legacy, plan));
+  const plannedMins = dates.reduce((sum, d) => sum + plannedMinutes(d, plan.days[d], legacy, plan), 0);
+  const doneMins = dates.reduce((sum, d) => sum + completedMinutes(d, plan.days[d], legacy, plan), 0);
   const doneTasks = scores.reduce((n, s) => n + s.done, 0);
   const totalTasks = scores.reduce((n, s) => n + s.total, 0);
   const remainingTasks = Math.max(0, totalTasks - doneTasks);
@@ -512,6 +584,7 @@ function Weekly({
       <h3 className="heading mt-6 mb-2">{week ? 'Daily DSA practice & tasks' : 'Daily tasks'}</h3>
       {dates.map((d, i) => {
         const score = scores[i];
+        const rows = scheduleRows(plan, d);
         const problem = week?.problems[(Date.parse(d) - Date.parse(week.start)) / 86400000];
         return (
           <div key={d} className="border-t border-[var(--border-subtle)]">
@@ -525,6 +598,14 @@ function Weekly({
               <ChevronRight size={16} className="text-[var(--text-muted)]" />
             </button>
             <div className="divide-y divide-[var(--border-subtle)] sm:pl-[60px]">
+              {rows.length > 0 && (
+                <details className="py-2">
+                  <summary className="cursor-pointer text-[13px] font-semibold text-[var(--accent)]">
+                    {plan.days[d]?.mode ?? 'Regular'} · {formatDuration(plannedMinutes(d, plan.days[d], legacy, plan))} planned
+                  </summary>
+                  <ScheduleRows rows={rows} day={plan.days[d] ?? {}} />
+                </details>
+              )}
               <TaskRows date={d} items={plan.days[d]?.custom} actions={actions} />
             </div>
           </div>
@@ -556,7 +637,7 @@ export default function Dashboard({
 
   const planUsage = usage(plan);
   const storageAlert = planUsage.percent >= 70;
-  const todayScore = progress(today, plan.days[today], legacy);
+  const todayScore = progress(today, plan.days[today], legacy, plan);
   const pendingTasks = Math.max(0, todayScore.total - todayScore.done);
   const dueFollowUps = stats(plan.jobs, today).due;
 
@@ -680,7 +761,7 @@ export default function Dashboard({
 
         {tab === 0 ? (
           <Overview
-            {...{ date, today, pick, plan, change, legacy, actions, aiConfig }}
+            {...{ date, today, pick, plan, change, legacy, conflict, actions, aiConfig }}
             onAiConfigChange={setAiConfig}
             openJobs={due => navigate(3, due)}
           />
