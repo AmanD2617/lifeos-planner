@@ -175,9 +175,10 @@ export function extractJobFromEmail(subject: string, body: string, receivedDate 
   const phrase = /(?:applying for|application for|interview for|shortlisted for)\s+(?:the\s+)?([^\r\n]{1,160}?)\s+(?:at|with)\s+([^\r\n.!?]{1,160})/i.exec(sample);
   const campusSubject = /campus\s+drive\s*[:\-]\s*([^\r\n|—–]{1,160})/i.exec(subject);
 
+  const phraseCompany = cleanValue(phrase?.[2]?.replace(/\s+(?:via|on|through)\s+[A-Za-z0-9._ -]+$/i, ''));
   const company =
     findLabeledField(sample, ['Company Name', 'Company', 'Organization', 'Organisation', 'Employer']) ||
-    cleanValue(phrase?.[2]) ||
+    phraseCompany ||
     cleanValue(campusSubject?.[1]);
 
   const role =
